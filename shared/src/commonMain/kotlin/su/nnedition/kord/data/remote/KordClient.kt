@@ -138,6 +138,18 @@ class KordClient(
         }
     }
 
+    suspend fun requiresInitialAdmin(baseUrl: String): Result<Boolean> = runCatching {
+        authClient.requiresInitialAdmin(baseUrl)
+    }
+
+    suspend fun createInitialAdmin(
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): Result<Unit> = runCatching {
+        authClient.createInitialAdmin(baseUrl, username, password)
+    }
+
     suspend fun login(
         baseUrl: String,
         username: String,

@@ -45,6 +45,21 @@ class AuthService(
 
     suspend fun ping(baseUrl: String): Boolean = remoteClient.ping(baseUrl)
 
+    suspend fun requiresInitialAdmin(baseUrl: String): Result<Boolean> =
+        remoteClient.requiresInitialAdmin(baseUrl)
+
+    suspend fun createInitialAdmin(
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): Result<UserSession> {
+        val setup = remoteClient.createInitialAdmin(baseUrl, username, password)
+        val failure = setup.exceptionOrNull()
+        if (failure is CancellationException) throw failure
+        if (failure != null) return Result.failure(failure)
+        return login(baseUrl, username, password)
+    }
+
     suspend fun login(
         baseUrl: String,
         username: String,

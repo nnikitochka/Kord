@@ -13,6 +13,48 @@ import kotlin.test.assertFailsWith
 
 class AuthClientTest {
     @Test
+    fun firstAccountSetupClosesAfterCreation() = runBlocking {
+        val pending = java.util.concurrent.atomic.AtomicBoolean(true)
+        val requestBody = java.util.concurrent.atomic.AtomicReference("")
+        val requestPath = java.util.concurrent.atomic.AtomicReference("")
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1/auth/setup") { exchange ->
+            requestPath.set(exchange.requestURI.toString())
+            val response: String
+            val status: Int
+            if (exchange.requestMethod == "GET") {
+                status = 200
+                response = "{\"setupRequired\":${pending.get()}}"
+            } else {
+                requestBody.set(exchange.requestBody.bufferedReader().use { it.readText() })
+                status = if (pending.compareAndSet(true, false)) 201 else 409
+                response = ""
+            }
+            val bytes = response.toByteArray()
+            exchange.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+            if (bytes.isNotEmpty()) exchange.responseBody.use { it.write(bytes) } else exchange.close()
+        }
+        server.start()
+        val http = HttpClient()
+        try {
+            val client = AuthClient(http)
+            val base = "http://127.0.0.1:${server.address.port}"
+            assertTrue(client.requiresInitialAdmin(base))
+            client.createInitialAdmin(base, "owner", "test-password-123")
+            assertTrue(requestBody.get().contains("test-password-123"))
+            assertFalse(requestPath.get().contains("test-password-123"))
+            assertFalse(client.requiresInitialAdmin(base))
+            val conflict = assertFailsWith<IllegalStateException> {
+                client.createInitialAdmin(base, "other", "test-password-456")
+            }
+            assertTrue(conflict.message.orEmpty().contains("уже создан"))
+        } finally {
+            http.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun loginErrorsExplainWhatTheUserCanDo() = runBlocking {
         val status = AtomicInteger(401)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

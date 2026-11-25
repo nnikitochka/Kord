@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +74,8 @@ fun ServerSelectScreen(
     var serverAddress by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordConfirmation by remember { mutableStateOf("") }
+    var requiresInitialAdmin by remember { mutableStateOf<Boolean?>(null) }
     var passwordVisible by remember { mutableStateOf(false) }
 
     var isConnecting by remember { mutableStateOf(false) }
@@ -83,6 +87,7 @@ fun ServerSelectScreen(
     val logger = remember { Logger.withTag("ServerSelectScreen") }
 
     LaunchedEffect(protocol, serverAddress) {
+        requiresInitialAdmin = null
         val trimmed = serverAddress.trim()
         if (trimmed.isEmpty()) {
             pingState = ServerPingState.IDLE
@@ -96,11 +101,17 @@ fun ServerSelectScreen(
         try {
             val targetBase = "$protocol$trimmed".trimEnd('/')
             val isReachable = authService.ping(targetBase)
-            pingState = if (isReachable) ServerPingState.SUCCESS else ServerPingState.FAILED
+            if (isReachable) {
+                requiresInitialAdmin = authService.requiresInitialAdmin(targetBase).getOrThrow()
+                pingState = ServerPingState.SUCCESS
+            } else {
+                pingState = ServerPingState.FAILED
+            }
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            logger.w(t) { "Ошибка пинга: ${t.message}" }
+            logger.w(t) { "Ошибка проверки сервера: ${t.message}" }
+            errorMessage = "Не удалось проверить состояние настройки сервера."
             pingState = ServerPingState.FAILED
         }
     }
@@ -116,6 +127,7 @@ fun ServerSelectScreen(
             Column(
                 modifier = Modifier
                     .widthIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -132,7 +144,7 @@ fun ServerSelectScreen(
                 ) {
                     ExposedDropdownMenuBox(
                         expanded = protocolExpanded,
-                        onExpandedChange = { protocolExpanded = it },
+                        onExpandedChange = { if (!isConnecting) protocolExpanded = it },
                         modifier = Modifier.width(120.dp)
                     ) {
                         OutlinedTextField(
@@ -166,8 +178,10 @@ fun ServerSelectScreen(
 
                     OutlinedTextField(
                         value = serverAddress,
+                        enabled = !isConnecting,
                         onValueChange = { input ->
                             errorMessage = null
+                            requiresInitialAdmin = null
                             val trimmed = input.trim()
                             if (trimmed.startsWith("https://", ignoreCase = true)) {
                                 protocol = "https://"
@@ -220,6 +234,7 @@ fun ServerSelectScreen(
 
                 OutlinedTextField(
                     value = username,
+                    enabled = !isConnecting,
                     onValueChange = { 
                         username = it
                         errorMessage = null
@@ -234,6 +249,7 @@ fun ServerSelectScreen(
 
                 OutlinedTextField(
                     value = password,
+                    enabled = !isConnecting,
                     onValueChange = { 
                         password = it
                         errorMessage = null
@@ -258,6 +274,15 @@ fun ServerSelectScreen(
                     }
                 )
 
+                if (pingState == ServerPingState.FAILED && errorMessage != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
                 AnimatedVisibility(
                     visible = pingState == ServerPingState.SUCCESS,
                     enter = fadeIn(animationSpec = tween(durationMillis = 150)) +
@@ -267,6 +292,36 @@ fun ServerSelectScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        if (requiresInitialAdmin == true) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = "Первый запуск: создайте аккаунт администратора",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Имя: 3–64 латинские буквы, цифры, точки, дефисы или подчёркивания. Пароль: от 12 до 1024 символов.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            OutlinedTextField(
+                                value = passwordConfirmation,
+                                onValueChange = { passwordConfirmation = it; errorMessage = null },
+                                enabled = !isConnecting,
+                                label = { Text("Повторите пароль") },
+                                modifier = Modifier.fillMaxWidth().height(64.dp),
+                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation('*'),
+                                singleLine = true,
+                                isError = passwordConfirmation.isNotEmpty() && passwordConfirmation != password,
+                            )
+                            if (passwordConfirmation.isNotEmpty() && passwordConfirmation != password) {
+                                Text(
+                                    text = "Пароли не совпадают",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(
                             onClick = {
@@ -276,17 +331,23 @@ fun ServerSelectScreen(
                                 logger.i { "Нажата кнопка 'Подключиться': $targetBase для пользователя '$username'" }
                                 coroutineScope.launch {
                                     try {
-                                        val result = authService.login(
-                                            baseUrl = targetBase,
-                                            username = username,
-                                            password = password
-                                        )
+                                        val isFirstRun = requiresInitialAdmin == true
+                                        val result = if (isFirstRun) {
+                                            authService.createInitialAdmin(targetBase, username, password)
+                                        } else {
+                                            authService.login(targetBase, username, password)
+                                        }
                                         result.onSuccess { session ->
                                             logger.i { "Авторизация прошла успешно! Переход к главному экрану..." }
                                             onLoginSuccess()
                                         }.onFailure { ex ->
                                             logger.e(ex) { "Ошибка входа: ${ex.message}" }
                                             errorMessage = ex.message ?: "Ошибка авторизации"
+                                            if (isFirstRun) {
+                                                authService.requiresInitialAdmin(targetBase).onSuccess { required ->
+                                                    requiresInitialAdmin = required
+                                                }
+                                            }
                                         }
                                     } catch (t: Throwable) {
                                         logger.e(t) { "Неожиданный сбой: ${t.message}" }
@@ -296,7 +357,13 @@ fun ServerSelectScreen(
                                     }
                                 }
                             },
-                            enabled = !isConnecting && username.isNotBlank() && password.isNotBlank(),
+                            enabled = !isConnecting && requiresInitialAdmin != null &&
+                                if (requiresInitialAdmin == true) {
+                                    username.matches(Regex("[A-Za-z0-9._-]{3,64}")) &&
+                                        password.length in 12..1024 && password == passwordConfirmation
+                                } else {
+                                    username.isNotBlank() && password.isNotBlank()
+                                },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(8.dp)
                         ) {
@@ -307,7 +374,7 @@ fun ServerSelectScreen(
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
                             } else {
-                                Text("Подключиться")
+                                Text(if (requiresInitialAdmin == true) "Создать аккаунт" else "Подключиться")
                             }
                         }
 

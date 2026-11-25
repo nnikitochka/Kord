@@ -24,6 +24,37 @@ import kotlin.test.assertTrue
 
 class SessionAndQueueTest {
     @Test
+    fun creatingFirstAdminSignsInWithServerRole() = runBlocking {
+        val calls = mutableListOf<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1") { exchange ->
+            calls.add(exchange.requestURI.path)
+            val response = when (exchange.requestURI.path) {
+                "/api/v1/auth/setup" -> "{}"
+                "/api/v1/auth/login" -> """{"accessToken":"token","expiresAt":"2030-01-01T00:00:00Z"}"""
+                "/api/v1/me" -> """{"id":1,"username":"owner","role":"ADMIN"}"""
+                else -> error("Unexpected request")
+            }
+            exchange.requestBody.close()
+            exchange.respond(response)
+        }
+        server.start()
+        val repository = MemoryAuthRepository()
+        val client = KordClient()
+        val service = AuthService(client, repository)
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            val session = service.createInitialAdmin(base, "owner", "test-password-123").getOrThrow()
+            assertTrue(session.isAdmin)
+            assertEquals(session, repository.getSession())
+            assertEquals(listOf("/api/v1/auth/setup", "/api/v1/auth/login", "/api/v1/me"), calls)
+        } finally {
+            client.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun sessionAndQueueUseBearerHeader() = runBlocking {
         val requests = mutableListOf<Triple<String, String?, String>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
