@@ -20,6 +20,7 @@ compose.desktop {
         mainClass = "su.nnedition.kord.MainKt"
 
         nativeDistributions {
+            modules("jdk.httpserver")
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.AppImage)
             packageName = "su.nnedition.kord"
             packageVersion = "1.0.0"

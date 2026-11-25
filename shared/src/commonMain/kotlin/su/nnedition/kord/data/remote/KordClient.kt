@@ -1,24 +1,38 @@
 package su.nnedition.kord.data.remote
 
 import co.touchlab.kermit.Logger
+import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.encodeToString
+import su.nnedition.kord.data.remote.dto.KordinatorRootResponseDto
+import kotlin.time.Duration.Companion.milliseconds
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
+import io.ktor.client.request.request
+import io.ktor.client.request.post
+import io.ktor.http.encodeURLPathPart
+import kotlinx.serialization.json.jsonArray
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.request.bearerAuth
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
-import kotlinx.serialization.encodeToString
 import su.nnedition.kord.data.remote.queue.QueueResponse
 import su.nnedition.kord.data.remote.queue.SaveQueueRequest
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.encodeURLParameter
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.jsonObject
@@ -33,15 +47,12 @@ import su.nnedition.kord.data.model.Playlist
 import su.nnedition.kord.data.model.ScanStatus
 import su.nnedition.kord.data.model.SearchResult
 import su.nnedition.kord.data.model.ServerHealthInfo
+import su.nnedition.kord.data.model.ServerHealthComponent
 import su.nnedition.kord.data.model.StarredCollection
 import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.model.User
-import su.nnedition.kord.data.remote.dto.KordinatorResponseDto
-import su.nnedition.kord.data.remote.dto.KordinatorRootResponseDto
-import su.nnedition.kord.data.remote.dto.Starred2Dto
 import su.nnedition.kord.data.remote.mapper.KordinatorMapper
 import su.nnedition.kord.util.KermitKtorLogger
-import kotlin.time.Duration.Companion.milliseconds
 
 class KordClient(
     private var config: ServerConfig = ServerConfig()
@@ -73,6 +84,10 @@ class KordClient(
 
     private val expiredSessionEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
     internal val expiredSessions = expiredSessionEvents.asSharedFlow()
+
+    internal fun notifyUnauthorized(token: String) {
+        expiredSessionEvents.tryEmit(token)
+    }
 
     private val authClient = AuthClient(httpClient)
 
@@ -116,7 +131,7 @@ class KordClient(
             val body = resp.bodyAsText()
             resp.status.value in 200..299 &&
                 json.parseToJsonElement(body).jsonObject["status"]?.jsonPrimitive?.content == "UP"
-        } catch (ce: kotlinx.coroutines.CancellationException) {
+        } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             false
@@ -136,99 +151,211 @@ class KordClient(
         authClient.logout(config.baseUrl, token)
     }
 
-    private suspend fun executeKordinatorRequest(
-        endpoint: String,
-        queryParams: List<Pair<String, String>>
-    ): Result<KordinatorResponseDto> = runCatching {
-        error("Этот раздел ещё не перенесён на новое API")
+    private suspend fun apiGet(
+        path: String,
+        parameters: Map<String, String> = emptyMap(),
+        allowNotFound: Boolean = false,
+    ): JsonElement {
+        val token = requireNotNull(config.token) { "Нет активной сессии" }
+        val response = httpClient.get("${config.baseUrl}/api/v1/$path") {
+            bearerAuth(token)
+            parameters.forEach { (key, value) -> url.parameters.append(key, value) }
+        }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        if (response.status.value == 404 && allowNotFound) return JsonNull
+        check(response.status.value in 200..299) { "Ошибка сервера: HTTP ${response.status.value}" }
+        return json.parseToJsonElement(response.bodyAsText())
     }
 
-    private suspend fun executeKordinatorRequest(
-        endpoint: String,
-        queryParams: Map<String, String> = emptyMap()
-    ): Result<KordinatorResponseDto> = executeKordinatorRequest(endpoint, queryParams.toList())
+    private fun JsonObject.string(key: String): String? =
+        this[key]?.let { if (it is JsonNull) null else it.jsonPrimitive.content }
+
+    private fun JsonObject.array(key: String): JsonArray =
+        this[key]?.let { it as? JsonArray } ?: JsonArray(emptyList())
+
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    private fun catalogId(libraryId: String?, name: String?): String? {
+        if (libraryId?.toLongOrNull() == null || name.isNullOrBlank()) return null
+        val encoded = kotlin.io.encoding.Base64.UrlSafe.encode(name.encodeToByteArray()).trimEnd('=')
+        return "$libraryId.$encoded"
+    }
+
+    private fun mapTrack(data: JsonObject): Track {
+        val id = requireNotNull(data.string("id"))
+        return Track(
+            id = id,
+            title = data.string("title") ?: "Без названия",
+            artist = data.string("artist") ?: "Неизвестный исполнитель",
+            artistId = catalogId(data.string("libraryId"), data.string("albumArtist") ?: data.string("artist")),
+            album = data.string("album").orEmpty(),
+            albumId = catalogId(data.string("libraryId"), data.string("album")),
+            durationSeconds = data.string("durationSeconds")?.toLongOrNull() ?: 0,
+            trackNumber = data.string("trackNumber")?.toIntOrNull(),
+            discNumber = data.string("discNumber")?.toIntOrNull(),
+            year = data.string("year")?.toIntOrNull(),
+            genre = data.string("genre"),
+            coverArtUrl = "${config.baseUrl}/api/v1/tracks/${id.encodeURLPathPart()}/artwork",
+            streamUrl = "${config.baseUrl}/api/v1/tracks/${id.encodeURLPathPart()}/stream",
+        )
+    }
+
+    private fun mapAlbum(data: JsonObject): Album {
+        val id = requireNotNull(data.string("id"))
+        return Album(
+            id = id,
+            title = data.string("name") ?: "Без названия",
+            artist = data.string("artist") ?: "Неизвестный исполнитель",
+            artistId = catalogId(data.string("libraryId") ?: id.substringBefore('.'), data.string("artist")),
+            coverArtUrl = "${config.baseUrl}/api/v1/albums/${id.encodeURLPathPart()}/artwork",
+            songCount = data.string("trackCount")?.toIntOrNull() ?: 0,
+            durationSeconds = data.string("durationSeconds")?.toLongOrNull() ?: 0,
+            year = data.string("year")?.toIntOrNull(),
+            genre = data.string("genre"),
+            tracks = data.array("tracks").map { mapTrack(it.jsonObject) },
+        )
+    }
+
+    private fun mapArtist(data: JsonObject): Artist {
+        val id = requireNotNull(data.string("id"))
+        return Artist(
+            id = id,
+            name = data.string("name") ?: "Неизвестный исполнитель",
+            albumCount = data.string("albumCount")?.toIntOrNull() ?: 0,
+            coverArtUrl = "${config.baseUrl}/api/v1/artists/${id.encodeURLPathPart()}/artwork",
+            albums = data.array("albums").map { mapAlbum(it.jsonObject) },
+        )
+    }
+
+    private fun mapPlaylist(data: JsonObject): Playlist {
+        val id = requireNotNull(data.string("id"))
+        val tracks = data.array("tracks").map { mapTrack(it.jsonObject) }
+        return Playlist(
+            id = id,
+            name = data.string("name") ?: "Без названия",
+            comment = data.string("description"),
+            isPublic = data.string("visibility") == "PUBLIC",
+            songCount = data.string("trackCount")?.toIntOrNull() ?: tracks.size,
+            durationSeconds = tracks.sumOf { it.durationSeconds },
+            created = data.string("createdAt"),
+            changed = data.string("updatedAt"),
+            coverArtUrl = "${config.baseUrl}/api/v1/playlists/${id.encodeURLPathPart()}/artwork",
+            tracks = tracks,
+        )
+    }
 
     suspend fun getArtists(): Result<List<Artist>> = runCatching {
-        val response = executeKordinatorRequest("getArtists").getOrThrow()
-        response.artists?.index?.flatMap { it.artist }?.map { mapper.toArtist(it) } ?: emptyList()
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении артистов: ${error.message}" }
+        val artists = mutableListOf<Artist>()
+        var offset = 0
+        do {
+            val page = apiGet("artists", mapOf("limit" to "100", "offset" to offset.toString())).jsonObject
+            val items = page.array("items")
+            artists.addAll(items.map { mapArtist(it.jsonObject) })
+            offset += items.size
+            val total = page.string("total")?.toLongOrNull() ?: offset.toLong()
+        } while (items.isNotEmpty() && offset < total)
+        val favorites = favoriteIds("favorites/artists")
+        artists.map { it.copy(isStarred = it.id in favorites) }
     }
 
     suspend fun getArtist(id: String): Result<Artist> = runCatching {
-        val response = executeKordinatorRequest("getArtist", mapOf("id" to id)).getOrThrow()
-        response.artist?.let { mapper.toArtist(it) } ?: error("Артист с id=$id не найден")
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении артиста id=$id: ${error.message}" }
+        val artist = mapArtist(apiGet("artists/${id.encodeURLPathPart()}").jsonObject)
+        val artists = favoriteIds("favorites/artists")
+        val albums = favoriteIds("favorites/albums")
+        artist.copy(isStarred = id in artists, albums = artist.albums.map { it.copy(isStarred = it.id in albums) })
     }
 
     suspend fun getAlbumList(
         type: AlbumListType = AlbumListType.RECENT,
         size: Int = 20,
-        offset: Int = 0
+        offset: Int = 0,
     ): Result<List<Album>> = runCatching {
-        val params = mapOf(
-            "type" to type.value,
-            "size" to size.toString(),
-            "offset" to offset.toString()
-        )
-        val response = executeKordinatorRequest("getAlbumList2", params).getOrThrow()
-        response.albumList2?.album?.map { mapper.toAlbum(it) } ?: emptyList()
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении списка альбомов (тип ${type.value}): ${error.message}" }
+        if (type == AlbumListType.STARRED) {
+            apiGet("favorites/albums", mapOf("limit" to size.coerceIn(1, 100).toString(), "offset" to offset.toString()))
+                .jsonObject.array("items").map { mapAlbum(it.jsonObject).copy(isStarred = true) }
+        } else {
+            val sort = when (type) {
+                AlbumListType.RECENT -> "recently-played"
+                AlbumListType.FREQUENT -> "most-played"
+                AlbumListType.RANDOM -> "random"
+                AlbumListType.NEWEST -> "newest"
+                AlbumListType.HIGHEST -> "highest-rated"
+                AlbumListType.ALPHABETICAL_BY_ARTIST -> "artist"
+                else -> "name"
+            }
+            val favorites = favoriteIds("favorites/albums")
+            apiGet("albums", mapOf("sort" to sort, "limit" to size.coerceIn(1, 100).toString(), "offset" to offset.toString()))
+                .jsonObject.array("items").map { mapAlbum(it.jsonObject).let { album -> album.copy(isStarred = album.id in favorites) } }
+        }
     }
 
     suspend fun getAlbum(id: String): Result<Album> = runCatching {
-        val response = executeKordinatorRequest("getAlbum", mapOf("id" to id)).getOrThrow()
-        response.album?.let { mapper.toAlbum(it) } ?: error("Альбом с id=$id не найден")
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении альбома id=$id: ${error.message}" }
+        val album = mapAlbum(apiGet("albums/${id.encodeURLPathPart()}").jsonObject)
+        val albums = favoriteIds("favorites/albums")
+        val tracks = favoriteIds("favorites/tracks")
+        album.copy(isStarred = id in albums, tracks = album.tracks.map { it.copy(isStarred = it.id in tracks) })
     }
 
     suspend fun getTrack(id: String): Result<Track> = runCatching {
-        val response = executeKordinatorRequest("getSong", mapOf("id" to id)).getOrThrow()
-        response.song?.let { mapper.toTrack(it) } ?: error("Трек с id=$id не найден")
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении трека id=$id: ${error.message}" }
+        val track = mapTrack(apiGet("tracks/${id.encodeURLPathPart()}").jsonObject)
+        track.copy(isStarred = id in favoriteIds("favorites/tracks"))
     }
 
     suspend fun search(
         query: String,
         artistCount: Int = 20,
         albumCount: Int = 20,
-        songCount: Int = 20
+        songCount: Int = 20,
     ): Result<SearchResult> = runCatching {
-        val params = mapOf(
-            "query" to query,
-            "artistCount" to artistCount.toString(),
-            "albumCount" to albumCount.toString(),
-            "songCount" to songCount.toString()
+        val response = apiGet("search", mapOf("query" to query, "limit" to "100")).jsonObject
+        val matches = response.array("tracks").map { it.jsonObject }
+        val artists = if (artistCount > 0) {
+            apiGet("artists", mapOf("prefix" to query, "limit" to artistCount.coerceAtMost(100).toString()))
+                .jsonObject.array("items").map { mapArtist(it.jsonObject) }
+        } else {
+            emptyList()
+        }
+        val albumIds = matches.mapNotNull { track ->
+            val name = track.string("album")
+            if (name?.contains(query, ignoreCase = true) != true) null
+            else catalogId(track.string("libraryId"), name)
+        }.distinct().take(albumCount.coerceAtLeast(0))
+        val albums = albumIds.map { id -> mapAlbum(apiGet("albums/${id.encodeURLPathPart()}").jsonObject) }
+        val favoriteArtists = favoriteIds("favorites/artists")
+        val favoriteAlbums = favoriteIds("favorites/albums")
+        val favoriteTracks = favoriteIds("favorites/tracks")
+        SearchResult(
+            artists = artists.map { it.copy(isStarred = it.id in favoriteArtists) },
+            albums = albums.map { it.copy(isStarred = it.id in favoriteAlbums) },
+            tracks = matches.take(songCount.coerceAtLeast(0)).map { mapTrack(it).let { track -> track.copy(isStarred = track.id in favoriteTracks) } },
         )
-        val response = executeKordinatorRequest("search3", params).getOrThrow()
-        response.searchResult3?.let { mapper.toSearchResult(it) } ?: SearchResult()
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при поиске '$query': ${error.message}" }
     }
 
     suspend fun getPlaylists(): Result<List<Playlist>> = runCatching {
-        val response = executeKordinatorRequest("getPlaylists").getOrThrow()
-        response.playlists?.playlist?.map { mapper.toPlaylist(it) } ?: emptyList()
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении плейлистов: ${error.message}" }
+        apiGet("playlists").jsonArray.map { mapPlaylist(it.jsonObject) }
     }
 
     suspend fun getPlaylist(id: String): Result<Playlist> = runCatching {
-        val response = executeKordinatorRequest("getPlaylist", mapOf("id" to id)).getOrThrow()
-        response.playlist?.let { mapper.toPlaylist(it) } ?: error("Плейлист с id=$id не найден")
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении плейлиста id=$id: ${error.message}" }
+        val playlist = mapPlaylist(apiGet("playlists/${id.encodeURLPathPart()}").jsonObject)
+        val favorites = favoriteIds("favorites/tracks")
+        playlist.copy(tracks = playlist.tracks.map { it.copy(isStarred = it.id in favorites) })
     }
 
     suspend fun createPlaylist(name: String): Result<Unit> = runCatching {
-        executeKordinatorRequest("createPlaylist", mapOf("name" to name)).getOrThrow()
-        Unit
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при создании плейлиста '$name': ${error.message}" }
+        val token = requireNotNull(config.token) { "Нет активной сессии" }
+        val response = httpClient.post("${config.baseUrl}/api/v1/playlists") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("name", JsonPrimitive(name)) }.toString())
+        }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        check(response.status.value in 200..299) { "Ошибка создания плейлиста: HTTP ${response.status.value}" }
+        response.bodyAsText()
     }
 
     suspend fun getPlayQueue(): Result<PlayQueue> = runCatching {
@@ -242,6 +369,7 @@ class KordClient(
         }
         check(response.status.value in 200..299) { "Ошибка получения очереди: HTTP ${response.status.value}" }
         val queue = json.decodeFromString<QueueResponse>(response.bodyAsText())
+        val favoriteTracks = favoriteIds("favorites/tracks")
         PlayQueue(
             currentTrackId = queue.currentTrackId?.toString(),
             positionMs = queue.positionMillis,
@@ -253,7 +381,9 @@ class KordClient(
                     artist = track.artist ?: "Неизвестный исполнитель",
                     album = track.album.orEmpty(),
                     durationSeconds = track.durationSeconds,
+                    coverArtUrl = "${config.baseUrl}/api/v1/tracks/${track.id}/artwork",
                     streamUrl = "${config.baseUrl}/api/v1/tracks/${track.id}/stream",
+                    isStarred = track.id.toString() in favoriteTracks,
                 )
             },
         )
@@ -280,6 +410,7 @@ class KordClient(
             throw AuthenticationException("Сессия истекла или была отозвана")
         }
         check(response.status.value in 200..299) { "Ошибка сохранения очереди: HTTP ${response.status.value}" }
+        response.bodyAsText()
     }
 
     suspend fun getUser(username: String): Result<User> = runCatching {
@@ -290,155 +421,188 @@ class KordClient(
     }
 
     suspend fun getUsers(): Result<List<User>> = runCatching {
-        val response = executeKordinatorRequest(
-            endpoint = "getUsers",
-            queryParams = emptyList()
-        ).getOrThrow()
-        response.users?.user?.map { mapper.toUser(it) } ?: emptyList()
-    }.onFailure { error ->
-        logger.w { "Ошибка получения списка пользователей: ${error.message}" }
+        apiGet("admin/users").jsonArray.map { entry ->
+            val user = entry.jsonObject
+            User(
+                username = requireNotNull(user.string("username")),
+                email = user.string("email"),
+                isAdmin = user.string("role") == "ADMIN",
+            )
+        }
     }
+
+    private suspend fun userId(username: String): String = apiGet("admin/users").jsonArray
+        .map { it.jsonObject }
+        .firstOrNull { it.string("username") == username }
+        ?.string("id") ?: error("Пользователь не найден")
 
     suspend fun createUser(
         username: String,
         password: String,
         email: String,
         adminRole: Boolean = false,
-        streamRole: Boolean = true,
-        downloadRole: Boolean = false,
-        uploadRole: Boolean = false,
-        maxBitRate: Int? = null
     ): Result<Unit> = runCatching {
-        val params = mutableListOf(
-            "username" to username,
-            "password" to password,
-            "email" to email,
-            "adminRole" to adminRole.toString(),
-            "streamRole" to streamRole.toString(),
-            "downloadRole" to downloadRole.toString(),
-            "uploadRole" to uploadRole.toString()
-        )
-        if (maxBitRate != null && maxBitRate > 0) {
-            params.add("maxBitRate" to maxBitRate.toString())
+        val body = buildJsonObject {
+            put("username", JsonPrimitive(username))
+            put("password", JsonPrimitive(password))
+            put("email", JsonPrimitive(email))
+            put("role", JsonPrimitive(if (adminRole) "ADMIN" else "USER"))
         }
-        executeKordinatorRequest("createUser", params).getOrThrow()
-        Unit
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка создания пользователя '$username': ${error.message}" }
+        apiMutate("admin/users", HttpMethod.Post, body)
     }
 
     suspend fun changePassword(username: String, newPassword: String): Result<Unit> = runCatching {
-        val params = listOf(
-            "username" to username,
-            "password" to newPassword
-        )
-        executeKordinatorRequest("changePassword", params).getOrThrow()
-        Unit
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка смены пароля для '$username': ${error.message}" }
+        val id = userId(username)
+        val body = buildJsonObject {
+            put("password", JsonPrimitive(newPassword))
+        }
+        apiMutate("admin/users/${id.encodeURLPathPart()}/password", HttpMethod.Put, body)
     }
 
     suspend fun deleteUser(username: String): Result<Unit> = runCatching {
-        executeKordinatorRequest("deleteUser", listOf("username" to username)).getOrThrow()
-        Unit
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка удаления пользователя '$username': ${error.message}" }
+        apiMutate("admin/users/${userId(username).encodeURLPathPart()}", HttpMethod.Delete)
     }
 
     suspend fun getMusicFolders(): Result<List<MusicFolder>> = runCatching {
-        val response = executeKordinatorRequest("getMusicFolders", emptyList()).getOrThrow()
-        response.musicFolders?.musicFolder?.map { mapper.toMusicFolder(it) } ?: emptyList()
-    }.onFailure { error ->
-        logger.w { "Ошибка получения музыкальных папок: ${error.message}" }
+        apiGet("admin/libraries").jsonArray.map { entry ->
+            val folder = entry.jsonObject
+            MusicFolder(
+                id = requireNotNull(folder.string("id")).toInt(),
+                name = requireNotNull(folder.string("name")),
+                path = folder.string("path"),
+            )
+        }
     }
 
     suspend fun startScan(): Result<ScanStatus> = runCatching {
-        val response = executeKordinatorRequest("startScan", emptyList()).getOrThrow()
-        val dto = response.scanStatus ?: error("Отсутствует scanStatus в ответе")
-        mapper.toScanStatus(dto)
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка запуска сканирования: ${error.message}" }
+        val folders = apiGet("admin/libraries").jsonArray.map { it.jsonObject }
+        folders.filter { it.string("enabled") == "true" }.forEach { folder ->
+            apiMutate("admin/libraries/${requireNotNull(folder.string("id")).encodeURLPathPart()}/scan", HttpMethod.Post)
+        }
+        getScanStatus().getOrThrow()
     }
 
     suspend fun getScanStatus(): Result<ScanStatus> = runCatching {
-        val response = executeKordinatorRequest("getScanStatus", emptyList()).getOrThrow()
-        val dto = response.scanStatus ?: error("Отсутствует scanStatus в ответе")
-        mapper.toScanStatus(dto)
-    }.onFailure { error ->
-        logger.w { "Ошибка проверки статуса сканирования: ${error.message}" }
+        val folders = apiGet("admin/libraries").jsonArray.map { it.jsonObject }
+        val scans = folders.mapNotNull { folder ->
+            val id = requireNotNull(folder.string("id"))
+            val scan = apiGet("admin/libraries/${id.encodeURLPathPart()}/scan", allowNotFound = true)
+            if (scan is JsonNull) null else scan.jsonObject
+        }
+        ScanStatus(
+            isScanning = scans.any { it.string("state") in setOf("QUEUED", "RUNNING") },
+            scannedCount = scans.sumOf { it.string("tracksScanned")?.toLongOrNull() ?: 0 },
+        )
     }
 
     suspend fun getNowPlaying(): Result<List<NowPlayingItem>> = runCatching {
-        val response = executeKordinatorRequest("getNowPlaying", emptyList()).getOrThrow()
-        response.nowPlaying?.entry?.map { mapper.toNowPlayingItem(it) } ?: emptyList()
-    }.onFailure { error ->
-        logger.w { "Ошибка получения списка 'Сейчас слушают': ${error.message}" }
+        apiGet("now-playing").jsonArray.map { entry ->
+            val item = entry.jsonObject
+            NowPlayingItem(
+                username = item.string("username") ?: "Неизвестный",
+                title = item.string("title") ?: "Без названия",
+                artist = item.string("artist") ?: "Неизвестный исполнитель",
+                album = "",
+                playerName = "Клиент",
+                minutesAgo = item.string("minutesAgo")?.toIntOrNull() ?: 0,
+                coverArtUrl = item.string("trackId")?.let { "${config.baseUrl}/api/v1/tracks/${it.encodeURLPathPart()}/artwork" },
+            )
+        }
     }
 
     suspend fun getServerHealth(): Result<ServerHealthInfo> = runCatching {
-        val response = executeKordinatorRequest("getServerHealth", emptyList()).getOrThrow()
-        val dto = response.serverHealth ?: error("Отсутствует serverHealth в ответе")
-        mapper.toServerHealthInfo(dto)
-    }.onFailure { error ->
-        logger.w { "Ошибка получения состояния здоровья сервера: ${error.message}" }
+        val health = apiGet("admin/health").jsonObject
+        val status = health.string("status") ?: "UNKNOWN"
+        ServerHealthInfo(
+            status = status,
+            isUp = status == "UP",
+            components = health.array("components").map { entry ->
+                val component = entry.jsonObject
+                val state = component.string("status") ?: "UNKNOWN"
+                ServerHealthComponent(
+                    name = component.string("name").orEmpty(),
+                    status = state,
+                    isUp = state == "UP",
+                )
+            },
+        )
+    }
+
+    private suspend fun apiMutate(
+        path: String,
+        method: HttpMethod,
+        body: JsonObject? = null,
+    ) {
+        val token = requireNotNull(config.token) { "Нет активной сессии" }
+        val response = httpClient.request("${config.baseUrl}/api/v1/$path") {
+            this.method = method
+            bearerAuth(token)
+            if (body != null) {
+                contentType(ContentType.Application.Json)
+                setBody(body.toString())
+            }
+        }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        check(response.status.value in 200..299) { "Ошибка сервера: HTTP ${response.status.value}" }
+        response.bodyAsText()
+    }
+
+    private suspend fun favoriteItems(path: String): List<JsonElement> {
+        val result = mutableListOf<JsonElement>()
+        var offset = 0
+        do {
+            val page = apiGet(path, mapOf("limit" to "100", "offset" to offset.toString())).jsonObject
+            val items = page.array("items")
+            result.addAll(items)
+            offset += items.size
+            val total = page.string("total")?.toLongOrNull() ?: offset.toLong()
+        } while (items.isNotEmpty() && offset < total)
+        return result
+    }
+
+    private suspend fun favoriteIds(path: String): Set<String> = try {
+        favoriteItems(path).mapNotNull { it.jsonObject.string("id") }.toSet()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: AuthenticationException) {
+        throw error
+    } catch (_: Exception) {
+        emptySet()
     }
 
     suspend fun getStarred(): Result<StarredCollection> = runCatching {
-        val response = executeKordinatorRequest("getStarred2", emptyList()).getOrThrow()
-        val dto = response.starred2 ?: Starred2Dto()
-        mapper.toStarredCollection(dto)
-    }.onFailure { error ->
-        logger.w { "Ошибка получения избранного: ${error.message}" }
+        StarredCollection(
+            tracks = favoriteItems("favorites/tracks").map { mapTrack(it.jsonObject).copy(isStarred = true) },
+            albums = favoriteItems("favorites/albums").map { mapAlbum(it.jsonObject).copy(isStarred = true) },
+            artists = favoriteItems("favorites/artists").map { mapArtist(it.jsonObject).copy(isStarred = true) },
+        )
     }
 
     suspend fun star(
         trackIds: List<String> = emptyList(),
         albumIds: List<String> = emptyList(),
-        artistIds: List<String> = emptyList()
+        artistIds: List<String> = emptyList(),
     ): Result<Unit> = runCatching {
-        val params = buildList {
-            trackIds.forEach { add("id" to it) }
-            albumIds.forEach { add("albumId" to it) }
-            artistIds.forEach { add("artistId" to it) }
-        }
-        executeKordinatorRequest("star", params).getOrThrow()
-        Unit
-    }.onFailure { error ->
-        logger.w { "Ошибка добавления в избранное: ${error.message}" }
+        trackIds.forEach { apiMutate("tracks/${it.encodeURLPathPart()}/favorite", HttpMethod.Put) }
+        albumIds.forEach { apiMutate("albums/${it.encodeURLPathPart()}/favorite", HttpMethod.Put) }
+        artistIds.forEach { apiMutate("artists/${it.encodeURLPathPart()}/favorite", HttpMethod.Put) }
     }
 
     suspend fun unstar(
         trackIds: List<String> = emptyList(),
         albumIds: List<String> = emptyList(),
-        artistIds: List<String> = emptyList()
+        artistIds: List<String> = emptyList(),
     ): Result<Unit> = runCatching {
-        val params = buildList {
-            trackIds.forEach { add("id" to it) }
-            albumIds.forEach { add("albumId" to it) }
-            artistIds.forEach { add("artistId" to it) }
-        }
-        executeKordinatorRequest("unstar", params).getOrThrow()
-        Unit
-    }.onFailure { error ->
-        logger.w { "Ошибка удаления из избранного: ${error.message}" }
+        trackIds.forEach { apiMutate("tracks/${it.encodeURLPathPart()}/favorite", HttpMethod.Delete) }
+        albumIds.forEach { apiMutate("albums/${it.encodeURLPathPart()}/favorite", HttpMethod.Delete) }
+        artistIds.forEach { apiMutate("artists/${it.encodeURLPathPart()}/favorite", HttpMethod.Delete) }
     }
 
     suspend fun getLyrics(artist: String, title: String): Result<String> = runCatching {
-        val params = mapOf("artist" to artist, "title" to title)
-        val response = executeKordinatorRequest("getLyrics", params).getOrThrow()
-        response.lyrics?.content ?: ""
-    }.onFailure { error ->
-        logger.w { "Ошибка получения текста песни: ${error.message}" }
-    }
-
-    private fun extractErrorMessage(body: String): String? {
-        val match = """"message"\s*:\s*"([^"]+)"""".toRegex().find(body)
-        val rawMessage = match?.groupValues?.getOrNull(1) ?: return null
-        return when {
-            rawMessage.contains("Wrong username or password", ignoreCase = true) -> "Неверный логин или пароль"
-            rawMessage.contains("missing parameter", ignoreCase = true) -> "Отсутствует обязательный параметр"
-            else -> rawMessage
-        }
+        apiGet("lyrics", mapOf("artist" to artist, "title" to title)).jsonObject.string("lyrics").orEmpty()
     }
 
     fun close() {

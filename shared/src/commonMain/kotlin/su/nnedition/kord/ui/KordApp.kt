@@ -11,6 +11,10 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.client.request.bearerAuth
+import io.ktor.http.Url
+import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.player.PlayerManager
 import su.nnedition.kord.service.AuthService
 import su.nnedition.kord.ui.navigation.AdminPanelRoute
@@ -22,7 +26,29 @@ import su.nnedition.kord.ui.screen.main.MainViewScreen
 import su.nnedition.kord.ui.screen.shell.AppShellScreen
 import su.nnedition.kord.ui.screen.start.ServerSelectScreen
 
-private val imageHttpClient by lazy { HttpClient() }
+internal val artworkAuthorization = createClientPlugin("ArtworkAuthorization") {
+    onRequest { request, _ ->
+        val config = KordClient.default.getConfig()
+        val token = config.token
+        if (token != null && config.baseUrl.isNotBlank()) {
+            val base = Url(config.baseUrl)
+            val target = request.url.build()
+            val apiPath = base.encodedPath.trimEnd('/') + "/api/v1/"
+            if (target.protocol == base.protocol && target.host == base.host && target.port == base.port &&
+                target.encodedPath.startsWith(apiPath) && target.encodedPath.endsWith("/artwork")
+            ) {
+                request.bearerAuth(token)
+            }
+        }
+    }
+}
+
+private val imageHttpClient by lazy {
+    HttpClient {
+        followRedirects = false
+        install(artworkAuthorization)
+    }
+}
 
 @Composable
 fun KordApp(
@@ -31,6 +57,8 @@ fun KordApp(
 ) {
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context)
+            .memoryCache(null)
+            .diskCache(null)
             .components {
                 add(KtorNetworkFetcherFactory(httpClient = { imageHttpClient }))
             }

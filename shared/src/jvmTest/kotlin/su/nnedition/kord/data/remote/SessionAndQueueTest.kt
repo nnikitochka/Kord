@@ -9,6 +9,13 @@ import kotlinx.coroutines.withTimeout
 import su.nnedition.kord.data.repository.MemoryAuthRepository
 import su.nnedition.kord.data.model.UserSession
 import su.nnedition.kord.service.AuthService
+import su.nnedition.kord.player.DesktopAudioPlayer
+import su.nnedition.kord.ui.artworkAuthorization
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import java.net.HttpURLConnection
+import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,6 +34,7 @@ class SessionAndQueueTest {
                 "/api/v1/auth/login" -> """{"accessToken":"safe-token","expiresAt":"2030-01-01T00:00:00Z"}"""
                 "/api/v1/me" -> """{"id":1,"username":"alice","role":"ADMIN"}"""
                 "/api/v1/me/play-queue" -> """{"trackIds":[7],"currentTrackId":7,"positionMillis":123,"updatedAt":null,"tracks":[{"id":7,"title":"Song","artist":"Artist","album":null,"durationSeconds":42}]}"""
+                "/api/v1/favorites/tracks" -> """{"items":[],"total":0}"""
                 "/api/v1/auth/logout" -> "{}"
                 else -> error("Unexpected request")
             }
@@ -106,6 +114,161 @@ class SessionAndQueueTest {
             withTimeout(3000) {
                 while (repository.getSession() != null) delay(10)
             }
+        } finally {
+            client.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun catalogUsesKordinatorApi() = runBlocking {
+        val requests = mutableListOf<Pair<String, String?>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1") { exchange ->
+            requests.add(exchange.requestURI.path to exchange.requestHeaders.getFirst("Authorization"))
+            val track = """{"id":7,"libraryId":4,"title":"Song","artist":"Artist","albumArtist":"Artist","album":"Album","durationSeconds":42}"""
+            val response = when (exchange.requestURI.path) {
+                "/api/v1/artists" -> """{"items":[{"id":"a1","name":"Artist","albumCount":1}],"total":1}"""
+                "/api/v1/artists/a1" -> """{"id":"a1","name":"Artist","albumCount":0,"albums":[]}"""
+                "/api/v1/albums" -> """{"items":[{"id":"b1","name":"Album","artist":"Artist","trackCount":1,"durationSeconds":42}],"total":1}"""
+                "/api/v1/albums/b1" -> """{"id":"b1","name":"Album","artist":"Artist","trackCount":1,"durationSeconds":42,"tracks":[$track]}"""
+                "/api/v1/tracks/7" -> track
+                "/api/v1/search" -> """{"tracks":[$track]}"""
+                "/api/v1/playlists" -> """[{"id":3,"name":"Mix","trackCount":1,"visibility":"PRIVATE"}]"""
+                "/api/v1/playlists/3" -> """{"id":3,"name":"Mix","visibility":"PRIVATE","tracks":[$track]}"""
+                "/api/v1/favorites/tracks" -> """{"items":[$track],"total":1}"""
+                "/api/v1/favorites/albums", "/api/v1/favorites/artists" -> """{"items":[],"total":0}"""
+                "/api/v1/lyrics" -> """{"lyrics":"words"}"""
+                "/api/v1/tracks/7/favorite" -> "{}"
+                else -> error("Unexpected path: ${exchange.requestURI}")
+            }
+            exchange.respond(response)
+        }
+        server.start()
+        val client = KordClient()
+        client.setSession("http://127.0.0.1:${server.address.port}", "alice", "token")
+        try {
+            assertEquals("Artist", client.getArtists().getOrThrow().single().name)
+            assertEquals("Artist", client.getArtist("a1").getOrThrow().name)
+            assertEquals("Album", client.getAlbumList().getOrThrow().single().title)
+            assertEquals("Song", client.getAlbum("b1").getOrThrow().tracks.single().title)
+            val track = client.getTrack("7").getOrThrow()
+            assertEquals("Song", track.title)
+            assertEquals("4.QXJ0aXN0", track.artistId)
+            assertEquals("4.QWxidW0", track.albumId)
+            assertEquals("Song", client.search("Song").getOrThrow().tracks.single().title)
+            assertEquals("Mix", client.getPlaylists().getOrThrow().single().name)
+            assertEquals("Song", client.getPlaylist("3").getOrThrow().tracks.single().title)
+            assertTrue(client.getStarred().getOrThrow().tracks.single().isStarred)
+            client.star(trackIds = listOf("7")).getOrThrow()
+            client.unstar(trackIds = listOf("7")).getOrThrow()
+            assertEquals("words", client.getLyrics("Artist", "Song").getOrThrow())
+            assertTrue(requests.all { it.second == "Bearer token" })
+        } finally {
+            client.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun desktopStreamUsesAuthorizationAndForwardsRange() {
+        var receivedToken: String? = null
+        var receivedRange: String? = null
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1/tracks/7/stream") { exchange ->
+            receivedToken = exchange.requestHeaders.getFirst("Authorization")
+            receivedRange = exchange.requestHeaders.getFirst("Range")
+            val data = "cde".toByteArray()
+            exchange.responseHeaders.set("Content-Range", "bytes 2-4/5")
+            exchange.sendResponseHeaders(206, data.size.toLong())
+            exchange.responseBody.use { it.write(data) }
+        }
+        server.start()
+        KordClient.default.setSession("http://127.0.0.1:${server.address.port}", "alice", "secret-token")
+        val player = DesktopAudioPlayer()
+        try {
+            val url = player.streamUrl("7")
+            assertFalse(url.contains("secret-token"))
+            val connection = URI(url).toURL().openConnection() as HttpURLConnection
+            connection.setRequestProperty("Range", "bytes=2-4")
+            assertEquals(206, connection.responseCode)
+            assertEquals("bytes 2-4/5", connection.getHeaderField("Content-Range"))
+            assertEquals("cde", connection.inputStream.bufferedReader().readText())
+            connection.disconnect()
+            assertEquals("Bearer secret-token", receivedToken)
+            assertEquals("bytes=2-4", receivedRange)
+        } finally {
+            player.stopStreamProxy()
+            KordClient.default.clearSession()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun artworkAuthorizationIsRestrictedToConfiguredServer() = runBlocking {
+        val received = mutableListOf<String?>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            received.add(exchange.requestHeaders.getFirst("Authorization"))
+            exchange.respond("ok")
+        }
+        val other = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        other.createContext("/") { exchange ->
+            received.add(exchange.requestHeaders.getFirst("Authorization"))
+            exchange.respond("ok")
+        }
+        server.start()
+        other.start()
+        val base = "http://127.0.0.1:${server.address.port}"
+        KordClient.default.setSession(base, "alice", "secret-token")
+        val client = HttpClient { install(artworkAuthorization); followRedirects = false }
+        try {
+            client.get("$base/api/v1/tracks/7/artwork").bodyAsText()
+            client.get("$base/unrelated").bodyAsText()
+            client.get("http://127.0.0.1:${other.address.port}/api/v1/tracks/7/artwork").bodyAsText()
+            assertEquals(listOf("Bearer secret-token", null, null), received)
+        } finally {
+            client.close()
+            KordClient.default.clearSession()
+            server.stop(0)
+            other.stop(0)
+        }
+    }
+
+    @Test
+    fun administrationUsesServerIdsAndRoles() = runBlocking {
+        val requests = mutableListOf<Triple<String, String, String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1") { exchange ->
+            val body = exchange.requestBody.bufferedReader().use { it.readText() }
+            requests.add(Triple(exchange.requestMethod, exchange.requestURI.path, body))
+            val response = when (exchange.requestURI.path) {
+                "/api/v1/admin/users" -> """[{"id":8,"username":"alice","role":"ADMIN","enabled":true,"email":null}]"""
+                "/api/v1/admin/users/8", "/api/v1/admin/users/8/password" -> "{}"
+                "/api/v1/admin/libraries" -> """[{"id":4,"name":"Music","path":"/music","enabled":true}]"""
+                "/api/v1/admin/libraries/4/scan" -> """{"state":"RUNNING","tracksScanned":10}"""
+                "/api/v1/now-playing" -> """[{"trackId":7,"username":"alice","artist":"Artist","title":"Song","minutesAgo":1}]"""
+                "/api/v1/admin/health" -> """{"status":"UP","components":[{"name":"db","status":"UP"}]}"""
+                else -> error("Unexpected path: ${exchange.requestURI}")
+            }
+            exchange.respond(response)
+        }
+        server.start()
+        val client = KordClient()
+        client.setSession("http://127.0.0.1:${server.address.port}", "admin", "token")
+        try {
+            assertTrue(client.getUsers().getOrThrow().single().isAdmin)
+            client.createUser("bob", "long-password", "", adminRole = true).getOrThrow()
+            client.changePassword("alice", "long-password").getOrThrow()
+            client.deleteUser("alice").getOrThrow()
+            assertEquals("Music", client.getMusicFolders().getOrThrow().single().name)
+            assertTrue(client.startScan().getOrThrow().isScanning)
+            assertEquals(10L, client.getScanStatus().getOrThrow().scannedCount)
+            assertEquals("Song", client.getNowPlaying().getOrThrow().single().title)
+            assertTrue(client.getServerHealth().getOrThrow().components.single().isUp)
+            assertTrue(requests.any { it.first == "PUT" && it.second.endsWith("/8/password") })
+            assertTrue(requests.any { it.first == "DELETE" && it.second.endsWith("/8") })
+            assertTrue(requests.any { it.first == "POST" && it.third.contains("\"role\":\"ADMIN\"") })
         } finally {
             client.close()
             server.stop(0)

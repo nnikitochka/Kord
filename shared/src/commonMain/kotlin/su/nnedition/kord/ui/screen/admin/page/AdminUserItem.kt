@@ -98,55 +98,6 @@ fun AdminUserItem(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
-
-                    if (user.canStream) {
-                        Text(
-                            text = "Стриминг",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    if (user.canDownload) {
-                        Text(
-                            text = "Скачивание",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    if (user.canUpload) {
-                        Text(
-                            text = "Загрузка",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-
-                    val rate = user.maxBitRate
-                    if (rate != null && rate > 0) {
-                        Text(
-                            text = "$rate kbps",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
                 }
 
                 if (!user.email.isNullOrBlank()) {

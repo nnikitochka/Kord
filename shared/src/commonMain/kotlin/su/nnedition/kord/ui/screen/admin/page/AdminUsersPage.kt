@@ -170,17 +170,13 @@ object AdminUsersPage : Page {
         if (showCreateDialog) {
             AdminCreateUserDialog(
                 onDismissRequest = { showCreateDialog = false },
-                onConfirm = { username, password, email, isAdmin, canStream, canDownload, canUpload, maxBitRate ->
+                onConfirm = { username, password, email, isAdmin ->
                     scope.launch {
                         KordClient.default.createUser(
                             username = username,
                             password = password,
                             email = email,
-                            adminRole = isAdmin,
-                            streamRole = canStream,
-                            downloadRole = canDownload,
-                            uploadRole = canUpload,
-                            maxBitRate = maxBitRate
+                            adminRole = isAdmin
                         ).onSuccess {
                             showCreateDialog = false
                             loadUsers()

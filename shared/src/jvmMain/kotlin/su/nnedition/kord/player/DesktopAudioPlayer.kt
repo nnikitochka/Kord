@@ -1,6 +1,14 @@
 package su.nnedition.kord.player
 
 import co.touchlab.kermit.Logger
+import com.sun.net.httpserver.HttpServer
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.URI
+import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import su.nnedition.kord.data.remote.KordClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,6 +47,9 @@ class DesktopAudioPlayer : AudioPlayer {
     override val volume: StateFlow<Float> = _volume.asStateFlow()
 
     private var loadedMediaTrackId: String? = null
+    private var streamServer: HttpServer? = null
+    private var streamExecutor: ExecutorService? = null
+    private var streamPath: String = ""
 
     private val playerComponent: AudioPlayerComponent? by lazy {
         try {
@@ -134,12 +145,104 @@ class DesktopAudioPlayer : AudioPlayer {
                 emptyArray()
             }
 
-            val ok = component.mediaPlayer().media().play(track.streamUrl, *mediaOptions)
+            val localUrl = try {
+                streamUrl(track.id)
+            } catch (error: Exception) {
+                logger.e(error) { "Не удалось открыть поток: ${error.message}" }
+                _state.value = PlayerState.ERROR
+                return@launch
+            }
+            val ok = component.mediaPlayer().media().play(localUrl, *mediaOptions)
             if (!ok) {
                 logger.e { "Не удалось начать воспроизведение потока VLC" }
                 _state.value = PlayerState.ERROR
             }
         }
+    }
+
+    @Synchronized
+    internal fun streamUrl(trackId: String): String {
+        require(trackId.toLongOrNull()?.let { it >= 0 } == true) { "Некорректный идентификатор трека" }
+        if (streamServer == null) {
+            val path = "/${UUID.randomUUID()}/"
+            val server = HttpServer.create(
+                InetSocketAddress("127.0.0.1", 0),
+                0,
+            )
+            val executor = Executors.newCachedThreadPool { task ->
+                Thread(task, "kord-stream").apply { isDaemon = true }
+            }
+            server.executor = executor
+            server.createContext(path) { exchange ->
+                var connection: HttpURLConnection? = null
+                try {
+                    val id = exchange.requestURI.path.removePrefix(path)
+                    if (exchange.requestMethod !in setOf("GET", "HEAD") ||
+                        id.toLongOrNull()?.let { it >= 0 } != true
+                    ) {
+                        exchange.sendResponseHeaders(400, -1)
+                    } else {
+                        val config = KordClient.default.getConfig()
+                        val token = config.token
+                        if (token == null) {
+                            exchange.sendResponseHeaders(401, -1)
+                        } else {
+                            val url = URI("${config.baseUrl}/api/v1/tracks/$id/stream").toURL()
+                            val upstream = url.openConnection() as HttpURLConnection
+                            connection = upstream
+                            upstream.instanceFollowRedirects = false
+                            upstream.connectTimeout = 5000
+                            upstream.readTimeout = 30000
+                            upstream.requestMethod = exchange.requestMethod
+                            upstream.setRequestProperty("Authorization", "Bearer $token")
+                            listOf("Range", "If-Range").forEach { header ->
+                                exchange.requestHeaders.getFirst(header)?.let { upstream.setRequestProperty(header, it) }
+                            }
+                            val status = upstream.responseCode
+                            if (status == 401) {
+                                KordClient.default.notifyUnauthorized(token)
+                            }
+                            listOf("Content-Type", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified").forEach { header ->
+                                upstream.getHeaderField(header)?.let { exchange.responseHeaders.set(header, it) }
+                            }
+                            if (exchange.requestMethod == "HEAD") {
+                                upstream.getHeaderField("Content-Length")?.let { exchange.responseHeaders.set("Content-Length", it) }
+                                exchange.sendResponseHeaders(status, -1)
+                            } else {
+                                val length = upstream.getHeaderFieldLong("Content-Length", -1)
+                                exchange.sendResponseHeaders(status, if (length > 0) length else 0)
+                                val body = if (status >= 400) upstream.errorStream else upstream.inputStream
+                                body?.use { input -> exchange.responseBody.use { output -> input.copyTo(output) } }
+                            }
+                        }
+                    }
+                } catch (error: Exception) {
+                    logger.w { "Ошибка потока: ${error.message}" }
+                    try {
+                        exchange.sendResponseHeaders(502, -1)
+                    } catch (_: Exception) {
+                        // A response may already have been sent before the connection failed.
+                    }
+                } finally {
+                    connection?.disconnect()
+                    exchange.close()
+                }
+            }
+            server.start()
+            streamServer = server
+            streamExecutor = executor
+            streamPath = path
+        }
+        return "http://127.0.0.1:${requireNotNull(streamServer).address.port}$streamPath$trackId"
+    }
+
+    @Synchronized
+    internal fun stopStreamProxy() {
+        streamServer?.stop(0)
+        streamServer = null
+        streamExecutor?.shutdownNow()
+        streamExecutor = null
+        streamPath = ""
     }
 
     override fun setQueue(
@@ -150,6 +253,7 @@ class DesktopAudioPlayer : AudioPlayer {
     ) {
         _queue.value = tracks
         if (tracks.isEmpty()) {
+            stopStreamProxy()
             stop()
             _currentTrack.value = null
             _durationMs.value = 0L
@@ -278,6 +382,7 @@ class DesktopAudioPlayer : AudioPlayer {
     }
 
     override fun release() {
+        stopStreamProxy()
         try {
             playerScope.cancel()
             playerComponent?.release()
