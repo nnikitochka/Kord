@@ -7,10 +7,22 @@ import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.client.request.bearerAuth
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.serialization.encodeToString
+import su.nnedition.kord.data.remote.queue.QueueResponse
+import su.nnedition.kord.data.remote.queue.SaveQueueRequest
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.data.model.AlbumListType
 import su.nnedition.kord.data.model.Artist
@@ -44,7 +56,7 @@ class KordClient(
         }
         install(Logging) {
             logger = KermitKtorLogger("KordHttpClient")
-            level = LogLevel.ALL
+            level = LogLevel.NONE
             filter { request ->
                 val urlStr = request.url.toString()
                 !urlStr.contains("getCoverArt", ignoreCase = true) &&
@@ -58,6 +70,11 @@ class KordClient(
         isLenient = true
         coerceInputValues = true
     }
+
+    private val expiredSessionEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    internal val expiredSessions = expiredSessionEvents.asSharedFlow()
+
+    private val authClient = AuthClient(httpClient)
 
     val mapper = KordinatorMapper { config }
 
@@ -87,7 +104,7 @@ class KordClient(
         val targetBase = (baseUrl ?: config.baseUrl).trim().trimEnd('/')
         if (targetBase.isEmpty()) return false
 
-        val pingUrl = "$targetBase/rest/ping?v=1.15.0&c=kord&f=json"
+        val pingUrl = "$targetBase/api/v1/health"
         return try {
             val resp = httpClient.get(pingUrl) {
                 timeout {
@@ -96,9 +113,9 @@ class KordClient(
                     socketTimeoutMillis = 2000
                 }
             }
-            val ok = resp.status.value in 200..499
-            resp.bodyAsText()
-            ok
+            val body = resp.bodyAsText()
+            resp.status.value in 200..299 &&
+                json.parseToJsonElement(body).jsonObject["status"]?.jsonPrimitive?.content == "UP"
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -106,70 +123,24 @@ class KordClient(
         }
     }
 
-    suspend fun login(baseUrl: String, username: String, password: String): Result<String> = runCatching {
-        val cleanBase = baseUrl.trim().trimEnd('/')
-        val pingUrl = "$cleanBase/rest/ping?u=$username&p=$password&v=1.15.0&c=kord&f=json"
-        val maskedUrl = "$cleanBase/rest/ping?u=$username&p=******&v=1.15.0&c=kord&f=json"
-        logger.i { "Отправка запроса авторизации: $maskedUrl" }
+    suspend fun login(
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): Result<String> = runCatching {
+        authClient.login(baseUrl, username, password).accessToken
+    }
 
-        val response = httpClient.get(pingUrl)
-        val body = response.bodyAsText().trim()
-        logger.i { "Ответ сервера: HTTP ${response.status.value} ${response.status.description}" }
-        logger.d { "Тело ответа: $body" }
-
-        if (response.status.value in 200..299) {
-            val isOk = body.contains("\"status\"\\s*:\\s*\"ok\"".toRegex(RegexOption.IGNORE_CASE))
-            if (isOk) {
-                logger.i { "Авторизация в Kordinator успешно подтверждена" }
-                password
-            } else {
-                val errorMsg = extractErrorMessage(body) ?: "Неверный логин или пароль"
-                error(errorMsg)
-            }
-        } else {
-            error("Ошибка сервера (${response.status.value}): $body")
-        }
-    }.onFailure { error ->
-        logger.e(error) { "Сбой при вызове login(): ${error.message}" }
+    suspend fun logout(): Result<Unit> = runCatching {
+        val token = requireNotNull(config.token)
+        authClient.logout(config.baseUrl, token)
     }
 
     private suspend fun executeKordinatorRequest(
         endpoint: String,
         queryParams: List<Pair<String, String>>
     ): Result<KordinatorResponseDto> = runCatching {
-        val cleanBase = config.baseUrl.trim().trimEnd('/')
-        require(cleanBase.isNotEmpty()) { "URL сервера не настроен" }
-
-        val username = config.username
-        val password = config.token.orEmpty()
-        val authParams = "u=$username&p=$password&v=1.15.0&c=kord&f=json"
-        val additionalParams = if (queryParams.isNotEmpty()) {
-            "&" + queryParams.joinToString("&") { (k, v) ->
-                "$k=${v.encodeURLParameter()}"
-            }
-        } else ""
-
-        val fullUrl = "$cleanBase/rest/$endpoint?$authParams$additionalParams"
-        val maskedUrl = "$cleanBase/rest/$endpoint?u=$username&p=******&v=1.15.0&c=kord&f=json$additionalParams"
-        logger.d { "Запрос Kordinator API: $maskedUrl" }
-
-        val response = httpClient.get(fullUrl)
-        val body = response.bodyAsText().trim()
-
-        if (response.status.value !in 200..299) {
-            error("Ошибка сервера (${response.status.value}): $body")
-        }
-
-        val rootDto = json.decodeFromString<KordinatorRootResponseDto>(body)
-        val subResponse = rootDto.response
-        if (subResponse.status.equals("ok", ignoreCase = true)) {
-            subResponse
-        } else {
-            val errorMsg = subResponse.error?.message
-                ?: extractErrorMessage(body)
-                ?: "Ошибка Kordinator API"
-            error(errorMsg)
-        }
+        error("Этот раздел ещё не перенесён на новое API")
     }
 
     private suspend fun executeKordinatorRequest(
@@ -261,40 +232,61 @@ class KordClient(
     }
 
     suspend fun getPlayQueue(): Result<PlayQueue> = runCatching {
-        val response = executeKordinatorRequest("getPlayQueue").getOrThrow()
-        response.playQueue?.let { mapper.toPlayQueue(it) } ?: PlayQueue()
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при получении очереди воспроизведения: ${error.message}" }
+        val token = requireNotNull(config.token) { "Нет активной сессии" }
+        val response = httpClient.get("${config.baseUrl}/api/v1/me/play-queue") {
+            bearerAuth(token)
+        }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        check(response.status.value in 200..299) { "Ошибка получения очереди: HTTP ${response.status.value}" }
+        val queue = json.decodeFromString<QueueResponse>(response.bodyAsText())
+        PlayQueue(
+            currentTrackId = queue.currentTrackId?.toString(),
+            positionMs = queue.positionMillis,
+            changed = queue.updatedAt,
+            tracks = queue.tracks.map { track ->
+                Track(
+                    id = track.id.toString(),
+                    title = track.title,
+                    artist = track.artist ?: "Неизвестный исполнитель",
+                    album = track.album.orEmpty(),
+                    durationSeconds = track.durationSeconds,
+                    streamUrl = "${config.baseUrl}/api/v1/tracks/${track.id}/stream",
+                )
+            },
+        )
     }
 
     suspend fun savePlayQueue(
         trackIds: List<String>,
         currentTrackId: String,
-        positionMs: Long
+        positionMs: Long,
     ): Result<Unit> = runCatching {
-        val effectiveIds = if (trackIds.contains(currentTrackId)) trackIds else trackIds + currentTrackId
-        val params = mutableListOf<Pair<String, String>>()
-        effectiveIds.forEach { id ->
-            params.add("id" to id)
+        val token = requireNotNull(config.token) { "Нет активной сессии" }
+        val request = SaveQueueRequest(
+            trackIds = trackIds.map { it.toLong() },
+            currentTrackId = currentTrackId.toLong(),
+            positionMillis = positionMs,
+        )
+        val response = httpClient.put("${config.baseUrl}/api/v1/me/play-queue") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(request))
         }
-        params.add("current" to currentTrackId)
-        params.add("position" to positionMs.toString())
-
-        executeKordinatorRequest("savePlayQueue", params).getOrThrow()
-        Unit
-    }.onFailure { error ->
-        logger.e(error) { "Ошибка при сохранении очереди воспроизведения: ${error.message}" }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        check(response.status.value in 200..299) { "Ошибка сохранения очереди: HTTP ${response.status.value}" }
     }
 
     suspend fun getUser(username: String): Result<User> = runCatching {
-        val response = executeKordinatorRequest(
-            endpoint = "getUser",
-            queryParams = listOf("username" to username)
-        ).getOrThrow()
-        val userDto = response.user ?: error("Пользователь не найден")
-        mapper.toUser(userDto)
-    }.onFailure { error ->
-        logger.w { "Ошибка получения пользователя '$username': ${error.message}" }
+        val token = requireNotNull(config.token) { "Нет активной сессии" }
+        val user = authClient.currentUser(config.baseUrl, token)
+        check(user.username == username) { "Сессия принадлежит другому пользователю" }
+        User(username = user.username, isAdmin = user.role == "ADMIN")
     }
 
     suspend fun getUsers(): Result<List<User>> = runCatching {

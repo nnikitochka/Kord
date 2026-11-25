@@ -37,6 +37,13 @@ fun KordApp(
             .build()
     }
 
+    LaunchedEffect(authService) {
+        authService.invalidatedSessions.collect {
+            PlayerManager.instance.setQueue(emptyList(), autoPlay = false)
+            navigator.replace(ServerSelectRoute)
+        }
+    }
+
     LaunchedEffect(Unit) {
         val logger = Logger.withTag("KordApp")
         logger.i { "Инициализация приложения, проверка сохранённой сессии..." }

@@ -1,85 +1,122 @@
 package su.nnedition.kord.service
 
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import su.nnedition.kord.data.model.UserSession
+import su.nnedition.kord.data.remote.AuthenticationException
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.data.repository.AuthRepository
 
 class AuthService(
     private val remoteClient: KordClient = KordClient.default,
-    private val authRepository: AuthRepository = AuthRepository.default
+    private val authRepository: AuthRepository = AuthRepository.default,
 ) {
     private val logger = Logger.withTag("AuthService")
-
     private val _currentSession = MutableStateFlow<UserSession?>(null)
     val currentSession: StateFlow<UserSession?> = _currentSession.asStateFlow()
+    private val invalidatedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val invalidatedSessions = invalidatedEvents.asSharedFlow()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    suspend fun ping(baseUrl: String): Boolean {
-        return remoteClient.ping(baseUrl)
-    }
-
-    suspend fun login(baseUrl: String, username: String, password: String): Result<UserSession> {
-        val cleanUrl = baseUrl.trim().trimEnd('/')
-        logger.i { "Запуск сценария логина для '$username' на $cleanUrl" }
-        return remoteClient.login(cleanUrl, username, password).map { token ->
-            remoteClient.setSession(cleanUrl, username, token)
-
-            // Проверяем роль администратора
-            val userResult = remoteClient.getUser(username)
-            val isAdmin = userResult.getOrNull()?.isAdmin == true
-            logger.i { "Права пользователя '$username': isAdmin = $isAdmin" }
-
-            val session = UserSession(
-                serverUrl = cleanUrl,
-                username = username,
-                token = token,
-                isAdmin = isAdmin
-            )
-            logger.i { "Сохранение сессии в AuthRepository..." }
-            authRepository.saveSession(session)
-            _currentSession.value = session
-            logger.i { "Сессия успешно установлена для '${session.username}'" }
-            session
-        }.onFailure { error ->
-            logger.e { "Логин завершился ошибкой: ${error.message}" }
-        }
-    }
-
-    fun restoreSession(): UserSession? {
-        val session = authRepository.getSession()
-        if (session != null) {
-            logger.i { "Восстановлена сохранённая сессия для '${session.username}' (isAdmin=${session.isAdmin})" }
-            remoteClient.setSession(session.serverUrl, session.username, session.token)
-            _currentSession.value = session
-            return session
-        } else {
-            logger.d { "Сохранённая сессия отсутствует в репозитории" }
-            _currentSession.value = null
-            return null
-        }
-    }
-
-    suspend fun refreshUserRole() {
-        val session = _currentSession.value ?: return
-        remoteClient.getUser(session.username).onSuccess { user ->
-            val effectiveAdmin = user.isAdmin
-            if (effectiveAdmin != session.isAdmin) {
-                val updated = session.copy(isAdmin = effectiveAdmin)
-                authRepository.saveSession(updated)
-                _currentSession.value = updated
-                logger.i { "Роль администратора обновлена: isAdmin=$effectiveAdmin" }
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            remoteClient.expiredSessions.collect { token ->
+                if (_currentSession.value?.token == token) {
+                    remoteClient.clearSession()
+                    _currentSession.value = null
+                    withContext(Dispatchers.Default) { authRepository.clear() }
+                    invalidatedEvents.tryEmit(Unit)
+                }
             }
         }
     }
 
-    fun logout() {
-        logger.i { "Выход из аккаунта (очистка сессии)" }
-        authRepository.clear()
-        remoteClient.clearSession()
-        _currentSession.value = null
+    suspend fun ping(baseUrl: String): Boolean = remoteClient.ping(baseUrl)
+
+    suspend fun login(
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): Result<UserSession> {
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        return try {
+            val token = remoteClient.login(cleanUrl, username, password).getOrThrow()
+            remoteClient.setSession(cleanUrl, username, token)
+            val user = remoteClient.getUser(username).getOrThrow()
+            val session = UserSession(
+                serverUrl = cleanUrl,
+                username = user.username,
+                token = token,
+                isAdmin = user.isAdmin,
+            )
+            withContext(Dispatchers.Default) { authRepository.saveSession(session) }
+            _currentSession.value = session
+            Result.success(session)
+        } catch (error: CancellationException) {
+            remoteClient.clearSession()
+            throw error
+        } catch (error: Exception) {
+            remoteClient.clearSession()
+            Result.failure(error)
+        }
+    }
+
+    suspend fun restoreSession(): UserSession? {
+        val session = withContext(Dispatchers.Default) { authRepository.getSession() } ?: return null
+        remoteClient.setSession(session.serverUrl, session.username, session.token)
+        val result = remoteClient.getUser(session.username)
+        val error = result.exceptionOrNull()
+        if (error is CancellationException) throw error
+        if (error != null) {
+            if (error is AuthenticationException) withContext(Dispatchers.Default) { authRepository.clear() }
+            remoteClient.clearSession()
+            logger.w { "Не удалось восстановить сессию: ${error.message}" }
+            return null
+        }
+        val updated = session.copy(isAdmin = result.getOrThrow().isAdmin)
+        _currentSession.value = updated
+        return updated
+    }
+
+    suspend fun refreshUserRole() {
+        val session = _currentSession.value ?: return
+        val result = remoteClient.getUser(session.username)
+        val error = result.exceptionOrNull()
+        if (error is CancellationException) throw error
+        if (error is AuthenticationException) {
+            withContext(Dispatchers.Default) { authRepository.clear() }
+            remoteClient.clearSession()
+            _currentSession.value = null
+            invalidatedEvents.tryEmit(Unit)
+        } else {
+            result.getOrNull()?.let { user -> _currentSession.value = session.copy(isAdmin = user.isAdmin) }
+        }
+    }
+
+    suspend fun logout() {
+        try {
+            remoteClient.logout().getOrThrow()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logger.w { "Не удалось отозвать сессию на сервере: ${error.message}" }
+        } finally {
+            withContext(NonCancellable + Dispatchers.Default) { authRepository.clear() }
+            remoteClient.clearSession()
+            _currentSession.value = null
+        }
     }
 
     companion object {

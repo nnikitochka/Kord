@@ -127,7 +127,7 @@ class DesktopAudioPlayer : AudioPlayer {
                 return@launch
             }
 
-            logger.i { "Запуск воспроизведения '${track.title}' (смещение ${startPositionMs}мс): ${track.streamUrl}" }
+            logger.i { "Запуск воспроизведения '${track.title}' (смещение ${startPositionMs}мс)" }
             val mediaOptions = if (startPositionMs > 0L) {
                 arrayOf(":start-time=${startPositionMs / 1000.0}")
             } else {
@@ -149,7 +149,13 @@ class DesktopAudioPlayer : AudioPlayer {
         autoPlay: Boolean
     ) {
         _queue.value = tracks
-        val target = currentTrack ?: tracks.firstOrNull() ?: return
+        if (tracks.isEmpty()) {
+            stop()
+            _currentTrack.value = null
+            _durationMs.value = 0L
+            return
+        }
+        val target = currentTrack ?: tracks.first()
         if (autoPlay) {
             playTrackInternal(target, positionMs)
         } else {

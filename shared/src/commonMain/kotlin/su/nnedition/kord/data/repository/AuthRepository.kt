@@ -8,6 +8,6 @@ interface AuthRepository {
     fun clear()
 
     companion object {
-        val default: AuthRepository by lazy { SettingsAuthRepository() }
+        val default: AuthRepository by lazy { createDefaultAuthRepository() }
     }
 }

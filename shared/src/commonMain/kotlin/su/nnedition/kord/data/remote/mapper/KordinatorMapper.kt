@@ -1,5 +1,7 @@
 package su.nnedition.kord.data.remote.mapper
 
+import io.ktor.http.encodeURLPathPart
+
 import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.data.model.Artist
 import su.nnedition.kord.data.model.MusicFolder
@@ -228,23 +230,12 @@ class KordinatorMapper(
     }
 
     fun getStreamUrl(trackId: String): String {
-        val config = configProvider()
-        val cleanBase = config.baseUrl.trim().trimEnd('/')
-        val authParams = buildAuthQueryParams(config)
-        return "$cleanBase/rest/stream?id=$trackId&$authParams"
+        val base = configProvider().baseUrl.trim().trimEnd('/')
+        return "$base/api/v1/tracks/${trackId.encodeURLPathPart()}/stream"
     }
 
     fun getCoverArtUrl(coverArtId: String, size: Int? = null): String {
-        val config = configProvider()
-        val cleanBase = config.baseUrl.trim().trimEnd('/')
-        val authParams = buildAuthQueryParams(config)
-        val sizeParam = if (size != null) "&size=$size" else ""
-        return "$cleanBase/rest/getCoverArt?id=$coverArtId&$authParams$sizeParam"
-    }
-
-    private fun buildAuthQueryParams(config: ServerConfig): String {
-        val username = config.username
-        val password = config.token.orEmpty()
-        return "u=$username&p=$password&v=1.15.0&c=kord&f=json"
+        val base = configProvider().baseUrl.trim().trimEnd('/')
+        return "$base/api/v1/tracks/${coverArtId.encodeURLPathPart()}/artwork"
     }
 }
