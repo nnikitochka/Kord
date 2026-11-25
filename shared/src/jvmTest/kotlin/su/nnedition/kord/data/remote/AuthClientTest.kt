@@ -8,8 +8,45 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertFailsWith
 
 class AuthClientTest {
+    @Test
+    fun loginErrorsExplainWhatTheUserCanDo() = runBlocking {
+        val status = AtomicInteger(401)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1/auth/login") { exchange ->
+            exchange.requestBody.close()
+            exchange.sendResponseHeaders(status.get(), -1)
+            exchange.close()
+        }
+        server.start()
+        val http = HttpClient()
+        try {
+            val client = AuthClient(http)
+            val base = "http://127.0.0.1:${server.address.port}"
+            val denied = assertFailsWith<AuthenticationException> {
+                client.login(base, "alice", "test-password")
+            }
+            assertTrue(denied.message.orEmpty().contains("имя пользователя или пароль"))
+            assertFalse(denied.message.orEmpty().contains("test-password"))
+            status.set(429)
+            val limited = assertFailsWith<IllegalStateException> {
+                client.login(base, "alice", "test-password")
+            }
+            assertTrue(limited.message.orEmpty().contains("Слишком много попыток"))
+            status.set(503)
+            val unavailable = assertFailsWith<IllegalStateException> {
+                client.login(base, "alice", "test-password")
+            }
+            assertTrue(unavailable.message.orEmpty().contains("Ошибка на стороне сервера"))
+        } finally {
+            http.close()
+            server.stop(0)
+        }
+    }
+
     @Test
     fun loginAndCurrentUserUseApiContract() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

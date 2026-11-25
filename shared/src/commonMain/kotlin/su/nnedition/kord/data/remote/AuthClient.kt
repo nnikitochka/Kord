@@ -32,8 +32,17 @@ internal class AuthClient(
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(LoginRequest(username, password)))
         }
-        check(response.status.value in 200..299) { "Ошибка входа: HTTP ${response.status.value}" }
-        val result = json.decodeFromString<LoginResponse>(response.bodyAsText())
+        val body = response.bodyAsText()
+        when (response.status.value) {
+            401 -> throw AuthenticationException(
+                "Сервер не принял имя пользователя или пароль. Проверьте данные и доступ к аккаунту."
+            )
+            403 -> error("Сервер запретил вход. Проверьте доступ к аккаунту.")
+            429 -> error("Слишком много попыток входа. Подождите немного и попробуйте снова.")
+            in 500..599 -> error("Ошибка на стороне сервера. Попробуйте войти позже.")
+            !in 200..299 -> error("Не удалось войти: сервер вернул код ${response.status.value}.")
+        }
+        val result = json.decodeFromString<LoginResponse>(body)
         return AuthSession(result.accessToken, result.expiresAt)
     }
 
