@@ -572,8 +572,16 @@ class KordClient(
             expiredSessionEvents.tryEmit(token)
             throw AuthenticationException("Сессия истекла или была отозвана")
         }
-        check(response.status.value in 200..299) { "Ошибка сервера: HTTP ${response.status.value}" }
-        response.bodyAsText()
+        val responseBody = response.bodyAsText()
+        if (response.status.value !in 200..299) {
+            val serverMessage = runCatching {
+                json.parseToJsonElement(responseBody).jsonObject.string("message")
+            }.getOrNull()
+            throw IllegalStateException(
+                serverMessage?.let { "Ошибка сервера: HTTP ${response.status.value}: $it" }
+                    ?: "Ошибка сервера: HTTP ${response.status.value}"
+            )
+        }
     }
 
     private suspend fun favoriteItems(path: String): List<JsonElement> {
