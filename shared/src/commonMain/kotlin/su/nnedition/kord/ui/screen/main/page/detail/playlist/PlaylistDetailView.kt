@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +60,7 @@ fun PlaylistDetailView(
     var detailedPlaylist by remember(playlist.id) { mutableStateOf<Playlist?>(null) }
     var isLoading by remember(playlist.id) { mutableStateOf(true) }
     var errorMessage by remember(playlist.id) { mutableStateOf<String?>(null) }
+    var trackQuery by remember(playlist.id) { mutableStateOf("") }
 
     fun loadPlaylist() {
         isLoading = true
@@ -81,12 +84,24 @@ fun PlaylistDetailView(
 
     val currentPlaylist = detailedPlaylist ?: playlist
     val tracks = detailedPlaylist?.tracks ?: emptyList()
+    val query = trackQuery.trim()
+    val visibleTracks = tracks.filter { track ->
+        query.isEmpty() || track.title.contains(query, ignoreCase = true) ||
+            track.artist.contains(query, ignoreCase = true) || track.album.contains(query, ignoreCase = true)
+    }
+    val playlistHeader = currentPlaylist.copy(
+        coverArtUrl = tracks.lastOrNull()?.coverArtUrl ?: currentPlaylist.coverArtUrl,
+        songCount = tracks.size,
+        durationSeconds = tracks.sumOf { it.durationSeconds },
+        tracks = tracks,
+    )
 
     Column(
         modifier = modifier.fillMaxSize()
     ) {
         PlaylistDetailHeader(
-            playlist = currentPlaylist,
+            playlist = playlistHeader,
+            onBack = onBack,
             onPlayAll = {
                 if (tracks.isNotEmpty()) {
                     player.setQueue(tracks = tracks, currentTrack = tracks.first(), autoPlay = true)
@@ -95,6 +110,20 @@ fun PlaylistDetailView(
         )
 
         Spacer(modifier = Modifier.height(20.dp))
+
+        OutlinedTextField(
+            value = trackQuery,
+            onValueChange = { trackQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Поиск трека") },
+            leadingIcon = {
+                Icon(imageVector = Icons.Default.Search, contentDescription = null)
+            },
+            singleLine = true,
+            enabled = tracks.isNotEmpty(),
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Tracks table header
         Row(
@@ -193,13 +222,28 @@ fun PlaylistDetailView(
                 }
             }
 
+            visibleTracks.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Совпадений не найдено",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+
             else -> {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                    itemsIndexed(visibleTracks, key = { _, track -> track.id }) { index, track ->
                         val isPlaying = currentTrack?.id == track.id && playerState == PlayerState.PLAYING
                         PlaylistTrackItem(
                             track = track,

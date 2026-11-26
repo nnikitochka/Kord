@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import su.nnedition.kord.data.model.Track
+import su.nnedition.kord.ui.component.image.CoverImage
 import su.nnedition.kord.util.TimeFormatter
 
 @Composable
@@ -105,6 +107,15 @@ fun PlaylistTrackItem(
                     }
                 }
             }
+
+            CoverImage(
+                url = track.coverArtUrl,
+                contentDescription = track.album,
+                modifier = Modifier.size(44.dp),
+                shape = RoundedCornerShape(6.dp),
+                fallbackIcon = Icons.Default.Album,
+                iconSize = 20.dp,
+            )
 
             Column(
                 modifier = Modifier
