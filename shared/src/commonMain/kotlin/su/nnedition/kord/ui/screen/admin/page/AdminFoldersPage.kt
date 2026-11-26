@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +66,10 @@ object AdminFoldersPage : Page {
         var isScanning by remember { mutableStateOf(false) }
         var isLoading by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
+        var messageIsError by remember { mutableStateOf(false) }
+        var newFolderName by remember { mutableStateOf("") }
+        var newFolderPath by remember { mutableStateOf("") }
+        var isCreatingFolder by remember { mutableStateOf(false) }
 
         fun loadData() {
             scope.launch {
@@ -118,6 +123,83 @@ object AdminFoldersPage : Page {
 
                 IconButton(onClick = { loadData() }) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = "Обновить")
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Добавить папку библиотеки",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Укажите путь, который доступен серверу Kordinator.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = newFolderName,
+                            onValueChange = { newFolderName = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Название") },
+                            singleLine = true,
+                            enabled = !isCreatingFolder,
+                        )
+                        OutlinedTextField(
+                            value = newFolderPath,
+                            onValueChange = { newFolderPath = it },
+                            modifier = Modifier.weight(2f),
+                            label = { Text("Путь на сервере") },
+                            placeholder = { Text("/mnt/music") },
+                            singleLine = true,
+                            enabled = !isCreatingFolder,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                isCreatingFolder = true
+                                KordClient.default.createMusicFolder(newFolderName, newFolderPath)
+                                    .onSuccess {
+                                        newFolderName = ""
+                                        newFolderPath = ""
+                                        message = "Библиотека добавлена. Запустите сканирование, чтобы загрузить каталог."
+                                        messageIsError = false
+                                        loadData()
+                                    }
+                                    .onFailure {
+                                        message = it.message ?: "Не удалось добавить библиотеку"
+                                        messageIsError = true
+                                    }
+                                isCreatingFolder = false
+                            }
+                        },
+                        enabled = !isCreatingFolder && newFolderName.isNotBlank() && newFolderPath.isNotBlank(),
+                    ) {
+                        Text(if (isCreatingFolder) "Добавление..." else "Добавить библиотеку")
+                    }
+                    message?.let { text ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (messageIsError) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -261,6 +343,7 @@ object AdminFoldersPage : Page {
                                     }.onFailure {
                                         isScanning = false
                                         message = it.message
+                                        messageIsError = true
                                     }
                                 }
                             },
@@ -285,6 +368,7 @@ object AdminFoldersPage : Page {
                                     }.onFailure {
                                         isScanning = false
                                         message = it.message
+                                        messageIsError = true
                                     }
                                 }
                             },

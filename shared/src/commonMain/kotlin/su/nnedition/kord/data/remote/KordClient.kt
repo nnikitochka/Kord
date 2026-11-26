@@ -475,6 +475,16 @@ class KordClient(
         apiMutate("admin/users/${userId(username).encodeURLPathPart()}", HttpMethod.Delete)
     }
 
+    suspend fun createMusicFolder(name: String, path: String): Result<Unit> = runCatching {
+        require(name.isNotBlank()) { "Укажите название библиотеки" }
+        require(path.isNotBlank()) { "Укажите путь к папке на сервере" }
+        val body = buildJsonObject {
+            put("name", JsonPrimitive(name.trim()))
+            put("path", JsonPrimitive(path.trim()))
+        }
+        apiMutate("admin/libraries", HttpMethod.Post, body)
+    }
+
     suspend fun getMusicFolders(): Result<List<MusicFolder>> = runCatching {
         apiGet("admin/libraries").jsonArray.map { entry ->
             val folder = entry.jsonObject
