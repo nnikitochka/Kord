@@ -189,10 +189,14 @@ fun AppShellScreen(
                             contentDescription = "Плейлисты",
                             isSelected = currentDestination?.hasRoute<PlaylistsRoute>() == true || currentDestination?.hasRoute<PlaylistDetailRoute>() == true,
                             onClick = {
-                                navController.navigate(PlaylistsRoute) {
-                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
+                                if (currentDestination?.hasRoute<PlaylistDetailRoute>() == true) {
+                                    navController.popBackStack()
+                                } else {
+                                    navController.navigate(PlaylistsRoute) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
                             }
                         )
