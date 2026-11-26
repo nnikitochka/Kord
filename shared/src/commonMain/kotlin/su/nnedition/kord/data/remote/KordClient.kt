@@ -485,6 +485,10 @@ class KordClient(
         apiMutate("admin/libraries", HttpMethod.Post, body)
     }
 
+    suspend fun deleteMusicFolder(id: Int): Result<Unit> = runCatching {
+        apiMutate("admin/libraries/${id.toString().encodeURLPathPart()}", HttpMethod.Delete)
+    }
+
     suspend fun getMusicFolders(): Result<List<MusicFolder>> = runCatching {
         apiGet("admin/libraries").jsonArray.map { entry ->
             val folder = entry.jsonObject

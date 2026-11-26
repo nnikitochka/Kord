@@ -15,10 +15,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +73,8 @@ object AdminFoldersPage : Page {
         var newFolderName by remember { mutableStateOf("") }
         var newFolderPath by remember { mutableStateOf("") }
         var isCreatingFolder by remember { mutableStateOf(false) }
+        var folderToDelete by remember { mutableStateOf<MusicFolder?>(null) }
+        var isDeletingFolder by remember { mutableStateOf(false) }
 
         fun loadData() {
             scope.launch {
@@ -481,10 +486,66 @@ object AdminFoldersPage : Page {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+
+                                IconButton(
+                                    onClick = { folderToDelete = folder },
+                                    enabled = !isScanning && !isDeletingFolder,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Удалить библиотеку ${folder.name}",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            folderToDelete?.let { folder ->
+                AlertDialog(
+                    onDismissRequest = { if (!isDeletingFolder) folderToDelete = null },
+                    title = { Text("Удалить библиотеку?") },
+                    text = {
+                        Text(
+                            "«${folder.name}» будет удалена из списка, а её записи — из каталога. " +
+                                "Файлы на диске останутся на месте."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    isDeletingFolder = true
+                                    KordClient.default.deleteMusicFolder(folder.id)
+                                        .onSuccess {
+                                            folderToDelete = null
+                                            message = "Библиотека удалена из списка. Файлы на диске не изменены."
+                                            messageIsError = false
+                                            loadData()
+                                        }
+                                        .onFailure {
+                                            message = it.message ?: "Не удалось удалить библиотеку"
+                                            messageIsError = true
+                                        }
+                                    isDeletingFolder = false
+                                }
+                            },
+                            enabled = !isDeletingFolder && !isScanning,
+                        ) {
+                            Text(if (isDeletingFolder) "Удаление..." else "Удалить")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { folderToDelete = null },
+                            enabled = !isDeletingFolder,
+                        ) {
+                            Text("Отмена")
+                        }
+                    },
+                )
             }
         }
     }
