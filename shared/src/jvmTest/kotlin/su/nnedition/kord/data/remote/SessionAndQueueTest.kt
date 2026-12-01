@@ -169,7 +169,7 @@ class SessionAndQueueTest {
                 "/api/v1/playlists/3" -> """{"id":3,"name":"Mix","visibility":"PRIVATE","tracks":[$track]}"""
                 "/api/v1/favorites/tracks" -> """{"items":[$track],"total":1}"""
                 "/api/v1/favorites/albums", "/api/v1/favorites/artists" -> """{"items":[],"total":0}"""
-                "/api/v1/lyrics" -> """{"lyrics":"words"}"""
+                "/api/v1/tracks/7/lyrics" -> """{"offsetMillis":250,"lines":[{"startMs":1200,"text":"first line"},{"startMs":2300,"text":""},{"startMs":3400,"text":"last line"}]}"""
                 "/api/v1/tracks/7/favorite" -> "{}"
                 else -> error("Unexpected path: ${exchange.requestURI}")
             }
@@ -193,8 +193,28 @@ class SessionAndQueueTest {
             assertTrue(client.getStarred().getOrThrow().tracks.single().isStarred)
             client.star(trackIds = listOf("7")).getOrThrow()
             client.unstar(trackIds = listOf("7")).getOrThrow()
-            assertEquals("words", client.getLyrics("Artist", "Song").getOrThrow())
+            assertEquals("first line\n\nlast line", client.getLyrics("7").getOrThrow())
             assertTrue(requests.all { it.second == "Bearer token" })
+        } finally {
+            client.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun lyricsDistinguishMissingFromServerFailure() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1/tracks") { exchange ->
+            val status = if (exchange.requestURI.path == "/api/v1/tracks/7/lyrics") 404 else 503
+            exchange.sendResponseHeaders(status, -1)
+            exchange.close()
+        }
+        server.start()
+        val client = KordClient()
+        client.setSession("http://127.0.0.1:${server.address.port}", "alice", "token")
+        try {
+            assertEquals(null, client.getLyrics("7").getOrThrow())
+            assertTrue(client.getLyrics("8").isFailure)
         } finally {
             client.close()
             server.stop(0)

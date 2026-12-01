@@ -54,11 +54,13 @@ fun LyricsDialog(
     val client = remember { KordClient.default }
     var lyricsText by remember(track.id) { mutableStateOf<String?>(null) }
     var isLoading by remember(track.id) { mutableStateOf(true) }
+    var hasError by remember(track.id) { mutableStateOf(false) }
 
     LaunchedEffect(track.id) {
         isLoading = true
-        val result = client.getLyrics(artist = track.artist, title = track.title)
-        lyricsText = result.getOrNull()?.takeIf { it.isNotBlank() }
+        val result = client.getLyrics(track.id)
+        lyricsText = result.getOrNull()
+        hasError = result.isFailure
         isLoading = false
     }
 
@@ -181,14 +183,14 @@ fun LyricsDialog(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text = "Текст песни не найден",
+                                    text = if (hasError) "Не удалось загрузить текст песни" else "Текст песни не найден",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "На сервере нет текста для этого трека",
+                                    text = if (hasError) "Проверьте подключение к серверу и попробуйте снова" else "На сервере нет текста для этого трека",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center

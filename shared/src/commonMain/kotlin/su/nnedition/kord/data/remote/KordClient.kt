@@ -648,8 +648,17 @@ class KordClient(
         artistIds.forEach { apiMutate("artists/${it.encodeURLPathPart()}/favorite", HttpMethod.Delete) }
     }
 
-    suspend fun getLyrics(artist: String, title: String): Result<String> = runCatching {
-        apiGet("lyrics", mapOf("artist" to artist, "title" to title)).jsonObject.string("lyrics").orEmpty()
+    suspend fun getLyrics(trackId: String): Result<String?> = try {
+        val response = apiGet("tracks/${trackId.encodeURLPathPart()}/lyrics", allowNotFound = true)
+        val text = if (response is JsonNull) null else response.jsonObject
+            .getValue("lines").jsonArray
+            .joinToString("\n") { it.jsonObject.getValue("text").jsonPrimitive.content }
+            .takeIf { it.isNotBlank() }
+        Result.success(text)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Result.failure(error)
     }
 
     fun close() {
@@ -660,4 +669,3 @@ class KordClient(
         val default: KordClient by lazy { KordClient() }
     }
 }
-
