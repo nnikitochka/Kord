@@ -24,7 +24,7 @@ val Int.scaledDp: Dp
 
 @Composable
 fun KordAppTheme(
-    uiScale: Int = 150,
+    uiScale: Int = UiScaleSettings.default.scale,
     content: @Composable () -> Unit
 ) {
     val currentDensity = LocalDensity.current

@@ -59,7 +59,7 @@ import su.nnedition.kord.ui.screen.admin.page.AdminFoldersPage
 import su.nnedition.kord.ui.screen.admin.page.AdminServerPage
 import su.nnedition.kord.ui.screen.admin.page.AdminUsersPage
 import su.nnedition.kord.ui.screen.common.NavIconButton
-import su.nnedition.kord.ui.screen.common.page.SettingsPage
+import su.nnedition.kord.ui.screen.common.settings.SettingsPage
 import su.nnedition.kord.ui.screen.main.page.CollectionsPage
 import su.nnedition.kord.ui.screen.main.page.home.HomePage
 import su.nnedition.kord.ui.screen.main.page.detail.AlbumDetailsPage
