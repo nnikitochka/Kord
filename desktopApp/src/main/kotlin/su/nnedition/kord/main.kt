@@ -1,13 +1,16 @@
 package su.nnedition.kord
 
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import java.awt.Dimension
 import com.russhwolf.settings.Settings
 import kord.shared.generated.resources.Res
 import kord.shared.generated.resources.kord_logo
@@ -34,6 +37,13 @@ fun main() = application {
         title = "Kord",
         icon = painterResource(Res.drawable.kord_logo)
     ) {
+        val density = LocalDensity.current
+        SideEffect {
+            window.minimumSize = with(density) {
+                Dimension(900.dp.roundToPx(), 900.dp.roundToPx())
+            }
+        }
+
         KordAppTheme {
             KordApp()
         }
