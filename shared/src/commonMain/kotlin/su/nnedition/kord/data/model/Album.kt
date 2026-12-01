@@ -12,5 +12,6 @@ data class Album(
     val genre: String? = null,
     val accentColor: String? = null,
     val tracks: List<Track> = emptyList(),
-    val isStarred: Boolean = false
+    val isStarred: Boolean = false,
+    val releaseDate: String? = null,
 )

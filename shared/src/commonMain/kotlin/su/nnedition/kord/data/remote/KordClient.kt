@@ -1,11 +1,6 @@
 package su.nnedition.kord.data.remote
 
 import co.touchlab.kermit.Logger
-import io.ktor.http.encodeURLParameter
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.encodeToString
-import su.nnedition.kord.data.remote.dto.KordinatorRootResponseDto
-import kotlin.time.Duration.Companion.milliseconds
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.logging.LogLevel
@@ -227,6 +222,7 @@ class KordClient(
             year = data.string("year")?.toIntOrNull(),
             genre = data.string("genre"),
             tracks = data.array("tracks").map { mapTrack(it.jsonObject) },
+            releaseDate = data.string("releaseDate"),
         )
     }
 
@@ -301,6 +297,23 @@ class KordClient(
             apiGet("albums", mapOf("sort" to sort, "limit" to size.coerceIn(1, 100).toString(), "offset" to offset.toString()))
                 .jsonObject.array("items").map { mapAlbum(it.jsonObject).let { album -> album.copy(isStarred = album.id in favorites) } }
         }
+    }
+
+    suspend fun getRecentReleases(
+        days: Int = 90,
+        size: Int = 20,
+        offset: Int = 0,
+    ): Result<List<Album>> = runCatching {
+        require(days > 0) { "Количество дней должно быть положительным" }
+        require(offset >= 0) { "Смещение не может быть отрицательным" }
+        apiGet(
+            "albums",
+            mapOf(
+                "releasedWithinDays" to days.toString(),
+                "limit" to size.coerceIn(1, 100).toString(),
+                "offset" to offset.toString(),
+            ),
+        ).jsonObject.array("items").map { mapAlbum(it.jsonObject) }
     }
 
     suspend fun getAlbum(id: String): Result<Album> = runCatching {
