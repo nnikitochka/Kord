@@ -88,6 +88,9 @@ import su.nnedition.kord.onHover
 import su.nnedition.kord.player.PlayerManager
 import su.nnedition.kord.player.PlayerState
 import su.nnedition.kord.ui.component.image.CoverImage
+import su.nnedition.kord.ui.navigation.AlbumDetailRoute
+import su.nnedition.kord.ui.navigation.ArtistDetailRoute
+import su.nnedition.kord.ui.navigation.LocalNavController
 
 @Composable
 fun MiniPlayer(
@@ -97,6 +100,7 @@ fun MiniPlayer(
     val player = remember { PlayerManager.instance }
     val client = remember { KordClient.default }
     val coroutineScope = rememberCoroutineScope()
+    val navController = LocalNavController.current
 
     val currentTrack by player.currentTrack.collectAsState()
     val playerState by player.state.collectAsState()
@@ -297,10 +301,24 @@ fun MiniPlayer(
                             ) {
                                 Text(
                                     text = currentTrack?.title ?: "Ничего не играет",
-                                    modifier = Modifier.hoverUnderline(
-                                        state = titleUnderline,
-                                        enabled = currentTrack != null,
-                                    ),
+                                    modifier = Modifier
+                                        .hoverUnderline(
+                                            state = titleUnderline,
+                                            enabled = currentTrack != null,
+                                        )
+                                        .clickable(
+                                            enabled = currentTrack != null && navController != null,
+                                        ) {
+                                            val track = currentTrack
+                                            val controller = navController
+                                            if (track != null && controller != null) {
+                                                coroutineScope.launch {
+                                                    val albumId = track.albumId
+                                                        ?: client.getTrack(track.id).getOrNull()?.albumId
+                                                    albumId?.let { controller.navigate(AlbumDetailRoute(it)) }
+                                                }
+                                            }
+                                        },
                                     onTextLayout = titleUnderline::onTextLayout,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
@@ -324,10 +342,24 @@ fun MiniPlayer(
 
                             Text(
                                 text = currentTrack?.artist ?: "Выберите трек",
-                                modifier = Modifier.onHover(
-                                    onEnter = { isArtistHovered = true },
-                                    onExit = { isArtistHovered = false },
-                                ),
+                                modifier = Modifier
+                                    .onHover(
+                                        onEnter = { isArtistHovered = true },
+                                        onExit = { isArtistHovered = false },
+                                    )
+                                    .clickable(
+                                        enabled = currentTrack != null && navController != null,
+                                    ) {
+                                        val track = currentTrack
+                                        val controller = navController
+                                        if (track != null && controller != null) {
+                                            coroutineScope.launch {
+                                                val artistId = track.artistId
+                                                    ?: client.getTrack(track.id).getOrNull()?.artistId
+                                                artistId?.let { controller.navigate(ArtistDetailRoute(it)) }
+                                            }
+                                        }
+                                    },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = artistColor,
                                 maxLines = 1,
