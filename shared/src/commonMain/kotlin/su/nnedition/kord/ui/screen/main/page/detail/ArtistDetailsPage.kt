@@ -2,6 +2,7 @@ package su.nnedition.kord.ui.screen.main.page.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,11 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,13 +39,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
 import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.data.model.Artist
 import su.nnedition.kord.data.model.sortedByReleaseDateDescending
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.ui.component.image.CoverImage
 import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
-import su.nnedition.kord.ui.screen.main.page.search.SearchAlbumCard
+import su.nnedition.kord.ui.screen.main.page.home.NewestReleaseCard
+
+private val MaxAlbumCardWidth = 228.dp
+private val AlbumCardSpacing = 8.dp
 
 @Composable
 fun ArtistDetailsPage(
@@ -144,88 +147,105 @@ fun ArtistDetailsPage(
 
             artist != null -> {
                 val currentArtist = artist!!
-                val gridScrollState = rememberLazyGridState()
-                LazyVerticalGrid(
-                    state = gridScrollState,
-                    columns = GridCells.Adaptive(minSize = 140.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp),
-                    modifier = Modifier.smoothWheelScroll(gridScrollState).fillMaxSize()
-                ) {
-                    // Header Span
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(20.dp)
-                        ) {
-                            CoverImage(
-                                url = currentArtist.coverArtUrl,
-                                contentDescription = currentArtist.name,
-                                modifier = Modifier.size(140.dp),
-                                shape = CircleShape,
-                                fallbackIcon = Icons.Default.Person,
-                                iconSize = 64.dp
+                val listScrollState = rememberLazyListState()
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val columnCount = ceil(
+                        (maxWidth + AlbumCardSpacing) / (MaxAlbumCardWidth + AlbumCardSpacing)
+                    ).toInt().coerceAtLeast(1)
+                    val albumCardWidth = (
+                        maxWidth - AlbumCardSpacing * (columnCount - 1).toFloat()
+                    ) / columnCount.toFloat()
+                    val albumRows = remember(currentArtist.albums, columnCount) {
+                        currentArtist.albums.sortedByReleaseDateDescending().chunked(columnCount)
+                    }
+
+                    LazyColumn(
+                        state = listScrollState,
+                        verticalArrangement = Arrangement.spacedBy(AlbumCardSpacing),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .smoothWheelScroll(listScrollState)
+                    ) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                            ) {
+                                CoverImage(
+                                    url = currentArtist.coverArtUrl,
+                                    contentDescription = currentArtist.name,
+                                    modifier = Modifier.size(140.dp),
+                                    shape = CircleShape,
+                                    fallbackIcon = Icons.Default.Person,
+                                    iconSize = 64.dp
+                                )
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "ИСПОЛНИТЕЛЬ",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = currentArtist.name,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "${currentArtist.albumCount} альбомов",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+
+                                    IconButton(
+                                        onClick = { toggleArtistFavorite() },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (currentArtist.isStarred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                            contentDescription = if (currentArtist.isStarred) "Удалить из избранного" else "В избранное",
+                                            tint = if (currentArtist.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Text(
+                                text = "Дискография",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 16.dp)
                             )
+                        }
 
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "ИСПОЛНИТЕЛЬ",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = currentArtist.name,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "${currentArtist.albumCount} альбомов",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                IconButton(
-                                    onClick = { toggleArtistFavorite() },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (currentArtist.isStarred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                        contentDescription = if (currentArtist.isStarred) "Удалить из избранного" else "В избранное",
-                                        tint = if (currentArtist.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(24.dp)
+                        items(
+                            items = albumRows,
+                            key = { albums -> albums.first().id }
+                        ) { albums ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(AlbumCardSpacing)
+                            ) {
+                                albums.forEach { album ->
+                                    NewestReleaseCard(
+                                        album = album,
+                                        onClick = { onAlbumClick(album) },
+                                        cardWidth = albumCardWidth,
                                     )
                                 }
                             }
                         }
-                    }
-
-                    // Section Title Span
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            text = "Дискография",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(top = 16.dp)
-                        )
-                    }
-
-                    // Albums
-                    items(
-                        items = currentArtist.albums.sortedByReleaseDateDescending(),
-                        key = { it.id }
-                    ) { album ->
-                        SearchAlbumCard(
-                            album = album,
-                            onClick = { onAlbumClick(album) }
-                        )
                     }
                 }
             }

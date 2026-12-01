@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.ui.component.image.CoverImage
@@ -41,6 +43,7 @@ fun NewestReleaseCard(
     album: Album,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    cardWidth: Dp = 164.dp,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
@@ -56,7 +59,8 @@ fun NewestReleaseCard(
 
     Column(
         modifier = modifier
-            .width(164.dp)
+            .wrapContentWidth(Alignment.Start, unbounded = true)
+            .width(cardWidth)
             .clip(RoundedCornerShape(16.dp))
             .background(background)
             .clickable(
