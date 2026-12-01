@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.data.model.Artist
+import su.nnedition.kord.data.model.sortedByReleaseDateDescending
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.ui.component.image.CoverImage
 import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
@@ -218,7 +219,7 @@ fun ArtistDetailsPage(
 
                     // Albums
                     items(
-                        items = currentArtist.albums,
+                        items = currentArtist.albums.sortedByReleaseDateDescending(),
                         key = { it.id }
                     ) { album ->
                         SearchAlbumCard(
