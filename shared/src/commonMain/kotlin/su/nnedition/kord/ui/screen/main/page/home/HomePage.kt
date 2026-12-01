@@ -94,8 +94,7 @@ object HomePage : Page {
             Spacer(Modifier.height(5.dp))
 
             ActivityHeatmap(
-                modifier = Modifier
-                    .padding(8.dp),
+                modifier = Modifier.padding(8.dp),
             )
 
             Spacer(Modifier.height(5.dp))
