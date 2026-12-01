@@ -116,6 +116,12 @@ fun MiniPlayer(
     }
 
     var isCardHovered by remember { mutableStateOf(false) }
+    var isArtistHovered by remember { mutableStateOf(false) }
+    val artistColor by animateColorAsState(
+        targetValue = Color.White.copy(alpha = if (isArtistHovered && currentTrack != null) 1f else 0.65f),
+        animationSpec = tween(durationMillis = 180),
+    )
+    val titleUnderline = rememberHoverUnderlineState()
 
     var draggingProgress by remember { mutableStateOf<Float?>(null) }
     val isDragging = draggingProgress != null
@@ -291,11 +297,16 @@ fun MiniPlayer(
                             ) {
                                 Text(
                                     text = currentTrack?.title ?: "Ничего не играет",
+                                    modifier = Modifier.hoverUnderline(
+                                        state = titleUnderline,
+                                        enabled = currentTrack != null,
+                                    ),
+                                    onTextLayout = titleUnderline::onTextLayout,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
                                 )
 
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -313,8 +324,12 @@ fun MiniPlayer(
 
                             Text(
                                 text = currentTrack?.artist ?: "Выберите трек",
+                                modifier = Modifier.onHover(
+                                    onEnter = { isArtistHovered = true },
+                                    onExit = { isArtistHovered = false },
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.65f),
+                                color = artistColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
