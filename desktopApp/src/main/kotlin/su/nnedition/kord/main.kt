@@ -23,7 +23,7 @@ fun main() = application {
     val isMaximized = remember { settings.getBoolean("window_maximized", false) }
     val windowState = rememberWindowState(
         width = 1280.dp,
-        height = 800.dp,
+        height = 850.dp,
         position = WindowPosition.Aligned(Alignment.Center),
         placement = if (isMaximized) WindowPlacement.Maximized else WindowPlacement.Floating
     )
@@ -40,7 +40,7 @@ fun main() = application {
         val density = LocalDensity.current
         SideEffect {
             window.minimumSize = with(density) {
-                Dimension(900.dp.roundToPx(), 900.dp.roundToPx())
+                Dimension(1050.dp.roundToPx(), 870.dp.roundToPx())
             }
         }
 
