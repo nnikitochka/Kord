@@ -1,19 +1,19 @@
 package su.nnedition.kord.ui.screen.main.page.home
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -43,59 +44,42 @@ fun NewestReleaseCard(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
     val background by animateColorAsState(
-        targetValue = if (hovered) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        } else {
-            Color.Transparent
+        targetValue = when {
+            pressed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+            else -> Color.Transparent
         },
-        animationSpec = tween(150),
+        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
     )
 
     Column(
         modifier = modifier
-            .width(172.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(164.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(background)
-            .hoverable(interactions)
             .clickable(
                 interactionSource = interactions,
                 indication = null,
                 enabled = onClick != null,
                 onClick = { onClick?.invoke() },
             )
-            .padding(8.dp),
+            .padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box {
-            CoverImage(
-                url = album.coverArtUrl,
-                contentDescription = album.title,
-                modifier = Modifier.size(156.dp),
-                shape = RoundedCornerShape(8.dp),
-                accentColor = album.accentColor,
-                fallbackIcon = Icons.Default.Album,
-                iconSize = 64.dp,
-            )
-        }
+        CoverImage(
+            url = album.coverArtUrl,
+            contentDescription = album.title,
+            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+            shape = RoundedCornerShape(12.dp),
+            accentColor = album.accentColor,
+            fallbackIcon = Icons.Default.Album,
+            iconSize = 48.dp,
+        )
 
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = album.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = album.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
+
         Text(
             text = listOfNotNull(
                 album.releaseDate ?: album.year?.toString(),
@@ -106,9 +90,29 @@ fun NewestReleaseCard(
                     else -> "треков"
                 },
             ).joinToString(" · "),
-            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = album.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = album.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
