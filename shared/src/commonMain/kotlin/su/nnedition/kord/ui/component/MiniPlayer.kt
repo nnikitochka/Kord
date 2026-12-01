@@ -263,7 +263,7 @@ fun MiniPlayer(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 14.dp),
+                        .padding(start = 7.dp, end = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // LEFT: Track info (Album cover, title, artist, options)
@@ -274,14 +274,14 @@ fun MiniPlayer(
                         CoverImage(
                             url = currentTrack?.coverArtUrl,
                             contentDescription = currentTrack?.title,
-                            modifier = Modifier.size(46.dp),
+                            modifier = Modifier.size(54.dp),
                             shape = RoundedCornerShape(8.dp),
                             accentColor = currentTrack?.accentColor,
                             fallbackIcon = Icons.Default.MusicNote,
                             iconSize = 24.dp
                         )
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(modifier = Modifier.width(7.dp))
 
                         Column(
                             verticalArrangement = Arrangement.Center
@@ -715,7 +715,7 @@ fun MiniPlayer(
     }
 }
 
-@Preview
+@Preview(widthDp = 800)
 @Composable
 private fun MiniPlayerPreview() {
     Box(modifier = Modifier.padding(16.dp)) {
