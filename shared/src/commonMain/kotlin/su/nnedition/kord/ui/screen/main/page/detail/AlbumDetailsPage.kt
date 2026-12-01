@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,6 +53,7 @@ import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.player.PlayerManager
 import su.nnedition.kord.ui.component.image.CoverImage
+import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 import su.nnedition.kord.ui.screen.main.page.detail.playlist.PlaylistTrackItem
 import su.nnedition.kord.util.TimeFormatter
 
@@ -168,8 +170,10 @@ fun AlbumDetailsPage(
 
             album != null -> {
                 val currentAlbum = album!!
+                val listScrollState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    state = listScrollState,
+                    modifier = Modifier.smoothWheelScroll(listScrollState).fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // Album Header

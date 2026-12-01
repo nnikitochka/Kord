@@ -43,6 +43,7 @@ import androidx.compose.ui.window.Dialog
 import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.ui.component.image.CoverImage
+import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 
 @Composable
 fun LyricsDialog(
@@ -148,6 +149,7 @@ fun LyricsDialog(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .smoothWheelScroll(scrollState)
                                     .verticalScroll(scrollState)
                             ) {
                                 Text(

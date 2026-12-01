@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -43,6 +44,7 @@ import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.data.model.Artist
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.ui.component.image.CoverImage
+import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 import su.nnedition.kord.ui.screen.main.page.search.SearchAlbumCard
 
 @Composable
@@ -141,12 +143,14 @@ fun ArtistDetailsPage(
 
             artist != null -> {
                 val currentArtist = artist!!
+                val gridScrollState = rememberLazyGridState()
                 LazyVerticalGrid(
+                    state = gridScrollState,
                     columns = GridCells.Adaptive(minSize = 140.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.smoothWheelScroll(gridScrollState).fillMaxSize()
                 ) {
                     // Header Span
                     item(span = { GridItemSpan(maxLineSpan) }) {

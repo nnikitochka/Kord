@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
@@ -51,6 +53,7 @@ import su.nnedition.kord.data.model.StarredCollection
 import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.player.PlayerManager
+import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 import su.nnedition.kord.ui.navigation.AlbumDetailRoute
 import su.nnedition.kord.ui.navigation.ArtistDetailRoute
 import su.nnedition.kord.ui.navigation.LocalNavController
@@ -233,8 +236,10 @@ object CollectionsPage : Page {
                                         subtitle = "Нажимайте на сердечко у треков в приложении, чтобы они появлялись здесь"
                                     )
                                 } else {
+                                    val listScrollState = rememberLazyListState()
                                     LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
+                                        state = listScrollState,
+                                        modifier = Modifier.smoothWheelScroll(listScrollState).fillMaxSize(),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         // Action Header
@@ -324,12 +329,14 @@ object CollectionsPage : Page {
                                         subtitle = "Нажимайте на сердечко на странице альбома, чтобы сохранить его в избранное"
                                     )
                                 } else {
+                                    val gridScrollState = rememberLazyGridState()
                                     LazyVerticalGrid(
+                                        state = gridScrollState,
                                         columns = GridCells.Adaptive(minSize = 140.dp),
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(16.dp),
                                         contentPadding = PaddingValues(bottom = 16.dp),
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.smoothWheelScroll(gridScrollState).fillMaxSize()
                                     ) {
                                         items(
                                             items = starred.albums,
@@ -357,12 +364,14 @@ object CollectionsPage : Page {
                                         subtitle = "Отмечайте артистов сердечком, чтобы иметь быстрый доступ к их дискографии"
                                     )
                                 } else {
+                                    val gridScrollState = rememberLazyGridState()
                                     LazyVerticalGrid(
+                                        state = gridScrollState,
                                         columns = GridCells.Adaptive(minSize = 130.dp),
                                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(16.dp),
                                         contentPadding = PaddingValues(bottom = 16.dp),
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.smoothWheelScroll(gridScrollState).fillMaxSize()
                                     ) {
                                         items(
                                             items = starred.artists,

@@ -1,7 +1,6 @@
 package su.nnedition.kord.ui.screen.main.page.playlist
 
 import androidx.compose.animation.Crossfade
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import su.nnedition.kord.data.model.Playlist
 import su.nnedition.kord.data.remote.KordClient
+import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 import su.nnedition.kord.ui.navigation.LocalNavController
 import su.nnedition.kord.ui.navigation.PlaylistDetailRoute
 import su.nnedition.kord.ui.screen.common.Page
@@ -222,9 +223,11 @@ object PlaylistsPage : Page {
                                     PlaylistFilter.FAVORITES -> playlists.filter { it.isPublic }
                                 }
 
+                                val gridScrollState = rememberLazyGridState()
                                 LazyVerticalGrid(
+                                    state = gridScrollState,
                                     columns = GridCells.Adaptive(minSize = 150.dp),
-                                    modifier = Modifier
+                                    modifier = Modifier.smoothWheelScroll(gridScrollState)
                                         .fillMaxWidth()
                                         .weight(1f),
                                     contentPadding = PaddingValues(vertical = 8.dp),

@@ -8,8 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,11 +53,12 @@ import co.touchlab.kermit.Logger
 import kord.shared.generated.resources.Res
 import kord.shared.generated.resources.visibility
 import kord.shared.generated.resources.visibility_off
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import su.nnedition.kord.service.AuthService
-import kotlin.time.Duration.Companion.milliseconds
+import su.nnedition.kord.ui.component.scroll.smoothVerticalScroll
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,7 +126,7 @@ fun ServerSelectScreen(
             Column(
                 modifier = Modifier
                     .widthIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState())
+                    .smoothVerticalScroll()
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

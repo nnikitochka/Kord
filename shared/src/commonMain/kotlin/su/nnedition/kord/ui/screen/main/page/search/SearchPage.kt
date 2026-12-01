@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,18 +38,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import su.nnedition.kord.data.model.SearchResult
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.player.PlayerManager
 import su.nnedition.kord.player.PlayerState
+import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 import su.nnedition.kord.ui.navigation.AlbumDetailRoute
 import su.nnedition.kord.ui.navigation.ArtistDetailRoute
 import su.nnedition.kord.ui.navigation.LocalNavController
 import su.nnedition.kord.ui.screen.common.Page
 import su.nnedition.kord.ui.screen.main.page.detail.AlbumDetailsPage
 import su.nnedition.kord.ui.screen.main.page.detail.ArtistDetailsPage
-import kotlin.time.Duration.Companion.milliseconds
 
 object SearchPage : Page {
     override val title: String = "Поиск"
@@ -210,8 +212,10 @@ object SearchPage : Page {
                     searchResult != null -> {
                         val result = searchResult!!
 
+                        val listScrollState = rememberLazyListState()
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            state = listScrollState,
+                            modifier = Modifier.smoothWheelScroll(listScrollState).fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(24.dp)
                         ) {
                             when (selectedCategory) {
