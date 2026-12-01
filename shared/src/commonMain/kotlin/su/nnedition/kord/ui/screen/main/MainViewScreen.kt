@@ -14,12 +14,12 @@ import su.nnedition.kord.ui.screen.common.NavIconButton
 import su.nnedition.kord.ui.screen.common.Page
 import su.nnedition.kord.ui.screen.common.page.SettingsPage
 import su.nnedition.kord.ui.screen.main.page.CollectionsPage
-import su.nnedition.kord.ui.screen.main.page.HomePage
+import su.nnedition.kord.ui.screen.main.page.home.HomePage
 import su.nnedition.kord.ui.screen.main.page.playlist.PlaylistsPage
 import su.nnedition.kord.ui.screen.main.page.search.SearchPage
 
 @Composable
-@Preview
+@Preview(widthDp = 1280, heightDp = 720)
 fun MainViewScreen(
     topPages: List<Page> = listOf(HomePage, SearchPage, PlaylistsPage, CollectionsPage),
     bottomPages: List<Page> = listOf(SettingsPage),
