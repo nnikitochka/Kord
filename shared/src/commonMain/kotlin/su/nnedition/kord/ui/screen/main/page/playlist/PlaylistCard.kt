@@ -68,7 +68,7 @@ fun PlaylistCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 4.dp, top = 4.dp, end = 4.dp, bottom = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             CoverImage(
                 url = playlist.coverArtUrl,

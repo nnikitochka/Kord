@@ -23,31 +23,23 @@ fun NewestReleasesRow(
 ) {
     if (releases.isEmpty()) return
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors().copy(
-            containerColor = Color(0xFF252525)
-        ),
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth(),
+//        contentPadding = PaddingValues(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            items(releases, key = { it.id }) { album ->
-                NewestReleaseCard(
-                    album = album,
-                    onClick = onAlbumClick?.let { callback -> { callback(album) } },
-                )
-            }
+        items(releases, key = { it.id }) { album ->
+            NewestReleaseCard(
+                album = album,
+                onClick = onAlbumClick?.let { callback -> { callback(album) } },
+            )
         }
     }
 }
 
 @Composable
-@Preview
+@Preview(widthDp = 2000)
 private fun NewestReleasesRowPreview() {
     KordAppTheme {
         NewestReleasesRow(releases = demoNewestReleases)
