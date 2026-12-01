@@ -204,6 +204,7 @@ class KordClient(
             discNumber = data.string("discNumber")?.toIntOrNull(),
             year = data.string("year")?.toIntOrNull(),
             genre = data.string("genre"),
+            accentColor = data.string("accentColor"),
             coverArtUrl = "${config.baseUrl}/api/v1/tracks/${id.encodeURLPathPart()}/artwork",
             streamUrl = "${config.baseUrl}/api/v1/tracks/${id.encodeURLPathPart()}/stream",
         )
