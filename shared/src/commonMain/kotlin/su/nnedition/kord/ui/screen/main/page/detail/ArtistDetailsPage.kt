@@ -48,7 +48,7 @@ import su.nnedition.kord.ui.component.image.CoverImage
 import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 import su.nnedition.kord.ui.screen.main.page.home.NewestReleaseCard
 
-private val MaxAlbumCardWidth = 228.dp
+private val MaxAlbumCardWidth = 200.dp
 private val AlbumCardSpacing = 8.dp
 
 @Composable
@@ -100,7 +100,7 @@ fun ArtistDetailsPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp)
     ) {
         // Back Button
         IconButton(

@@ -123,7 +123,7 @@ fun AlbumDetailsPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(start = 16.dp, top = 16.dp, end = 16.dp)
     ) {
         // Back Button
         IconButton(
@@ -194,13 +194,6 @@ fun AlbumDetailsPage(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "АЛЬБОМ",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
                                     text = currentAlbum.title,
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.Bold,
@@ -226,7 +219,6 @@ fun AlbumDetailsPage(
                                 val meta = buildString {
                                     currentAlbum.year?.let { append("$it • ") }
                                     currentAlbum.genre?.let { append("$it • ") }
-                                    append("${currentAlbum.songCount} треков • ")
                                     append(TimeFormatter.formatTotalDuration(currentAlbum.durationSeconds))
                                 }
                                 Text(
@@ -308,49 +300,6 @@ fun AlbumDetailsPage(
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    // Table Header
-                    item {
-                        Column {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "#",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.width(32.dp)
-                                )
-                                Text(
-                                    text = "НАЗВАНИЕ",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1.5f).padding(horizontal = 8.dp)
-                                )
-                                Text(
-                                    text = "ИСПОЛНИТЕЛЬ",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.Schedule,
-                                    contentDescription = "Длительность",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                thickness = 1.dp
-                            )
                         }
                     }
 

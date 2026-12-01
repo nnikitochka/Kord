@@ -108,15 +108,6 @@ fun PlaylistTrackItem(
                 }
             }
 
-            CoverImage(
-                url = track.coverArtUrl,
-                contentDescription = track.album,
-                modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(6.dp),
-                fallbackIcon = Icons.Default.Album,
-                iconSize = 20.dp,
-            )
-
             Column(
                 modifier = Modifier
                     .weight(1.5f)
@@ -138,17 +129,6 @@ fun PlaylistTrackItem(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Text(
-                text = track.album,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp)
-            )
 
             Text(
                 text = TimeFormatter.formatTrackDuration(track.durationSeconds),
