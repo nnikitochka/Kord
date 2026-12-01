@@ -53,12 +53,12 @@ fun PlaylistDetailHeader(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             CoverImage(
                 url = playlist.coverArtUrl,
                 contentDescription = playlist.name,
-                modifier = Modifier.size(220.dp),
+                modifier = Modifier.size(160.dp),
                 shape = RoundedCornerShape(16.dp),
                 fallbackIcon = Icons.AutoMirrored.Filled.PlaylistPlay,
                 iconSize = 72.dp
@@ -75,7 +75,7 @@ fun PlaylistDetailHeader(
                 )
                 Text(
                     text = playlist.name,
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,

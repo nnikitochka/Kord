@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 fun SearchInputBar(
     query: String,
     onQueryChange: (String) -> Unit,
+    placeholder: String = "Трек, альбом, исполнитель",
     onSearch: (String) -> Unit = {},
     onClear: () -> Unit = { onQueryChange("") },
     modifier: Modifier = Modifier
@@ -76,7 +77,7 @@ fun SearchInputBar(
         ) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Трек, альбом, исполнитель",
+                    text = placeholder,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )

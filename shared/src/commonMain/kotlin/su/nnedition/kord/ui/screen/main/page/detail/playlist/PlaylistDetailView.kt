@@ -13,15 +13,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +42,8 @@ import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.player.PlayerManager
 import su.nnedition.kord.player.PlayerState
+import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
+import su.nnedition.kord.ui.screen.main.page.search.SearchInputBar
 
 @Composable
 fun PlaylistDetailView(
@@ -97,7 +98,9 @@ fun PlaylistDetailView(
     )
 
     Column(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp)
     ) {
         PlaylistDetailHeader(
             playlist = playlistHeader,
@@ -109,18 +112,14 @@ fun PlaylistDetailView(
             }
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedTextField(
-            value = trackQuery,
-            onValueChange = { trackQuery = it },
+        SearchInputBar(
+            query = trackQuery,
+            onQueryChange = { trackQuery = it },
+            placeholder = "Поиск трека",
+            onClear = { trackQuery = "" },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Поиск трека") },
-            leadingIcon = {
-                Icon(imageVector = Icons.Default.Search, contentDescription = null)
-            },
-            singleLine = true,
-            enabled = tracks.isNotEmpty(),
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -238,8 +237,10 @@ fun PlaylistDetailView(
             }
 
             else -> {
+                val listScrollState = rememberLazyListState()
                 LazyColumn(
-                    modifier = Modifier
+                    state = listScrollState,
+                    modifier = Modifier.smoothWheelScroll(listScrollState)
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
