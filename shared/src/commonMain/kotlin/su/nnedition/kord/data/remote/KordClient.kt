@@ -332,6 +332,18 @@ class KordClient(
         track.copy(isStarred = id in favoriteIds("favorites/tracks"))
     }
 
+    suspend fun getArtistPopularTracks(artistId: String): Result<List<Track>> = runCatching {
+        val trackIds = apiGet("artists/${artistId.encodeURLPathPart()}/popular-tracks")
+            .jsonObject.array("tracks")
+            .map { it.jsonObject.string("trackId") ?: error("У популярного трека отсутствует trackId") }
+        if (trackIds.isEmpty()) return@runCatching emptyList()
+        val favorites = favoriteIds("favorites/tracks")
+        trackIds.map { trackId ->
+            mapTrack(apiGet("tracks/${trackId.encodeURLPathPart()}").jsonObject)
+                .copy(isStarred = trackId in favorites)
+        }
+    }
+
     suspend fun search(
         query: String,
         artistCount: Int = 20,

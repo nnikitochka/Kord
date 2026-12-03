@@ -20,11 +20,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.player.PlayerState
 import su.nnedition.kord.ui.screen.main.page.search.SearchTrackGridItem
+import su.nnedition.kord.ui.theme.KordAppTheme
 import kotlin.collections.chunked
 
 @Composable
@@ -34,7 +36,8 @@ fun TracksSection(
     playerState: PlayerState,
     page: Int,
     onPageChange: (Int) -> Unit,
-    onTrackClick: (Track) -> Unit
+    onTrackClick: (Track) -> Unit,
+    title: String
 ) {
     val pageSize = 6 // 3 items x 2 columns
     val maxPages = (tracks.size + pageSize - 1) / pageSize
@@ -45,12 +48,12 @@ fun TracksSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 12.dp),
+                .padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Треки",
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -126,5 +129,32 @@ fun TracksSection(
                 }
             }
         }
+    }
+}
+
+@Preview(widthDp = 900)
+@Composable
+private fun TracksSectionPreview() {
+    val tracks = listOf(
+        Track(id = "preview-1", title = "Midnight City", artist = "M83", album = "Hurry Up, We're Dreaming", durationSeconds = 244, year = 2011),
+        Track(id = "preview-2", title = "A Walk", artist = "Tycho", album = "Dive", durationSeconds = 315, year = 2011),
+        Track(id = "preview-3", title = "Intro", artist = "The xx", album = "xx", durationSeconds = 127, year = 2009),
+        Track(id = "preview-4", title = "Taro", artist = "alt-J", album = "An Awesome Wave", durationSeconds = 309, year = 2012),
+        Track(id = "preview-5", title = "Open Eye Signal", artist = "Jon Hopkins", album = "Immunity", durationSeconds = 467, year = 2013),
+        Track(id = "preview-6", title = "Heartbeats", artist = "The Knife", album = "Deep Cuts", durationSeconds = 215, year = 2003),
+        Track(id = "preview-7", title = "Sunset Lover", artist = "Petit Biscuit", album = "Presence", durationSeconds = 237, year = 2017),
+        Track(id = "preview-8", title = "Weightless", artist = "Marconi Union", album = "Weightless", durationSeconds = 488, year = 2011),
+    )
+
+    KordAppTheme {
+        TracksSection(
+            tracks = tracks,
+            currentTrack = tracks.first(),
+            playerState = PlayerState.PLAYING,
+            page = 0,
+            onPageChange = {},
+            onTrackClick = {},
+            title = "Треки",
+        )
     }
 }

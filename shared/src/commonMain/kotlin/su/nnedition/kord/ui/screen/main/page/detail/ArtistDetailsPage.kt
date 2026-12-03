@@ -28,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,11 +43,15 @@ import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.data.model.Artist
+import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.model.sortedByReleaseDateDescending
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.ui.component.image.CoverImage
 import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
 import su.nnedition.kord.ui.component.AlbumCard
+import su.nnedition.kord.player.PlayerManager
+import su.nnedition.kord.player.PlayerState
+import su.nnedition.kord.ui.screen.main.page.search.section.TracksSection
 
 private val MaxAlbumCardWidth = 200.dp
 private val AlbumCardSpacing = 8.dp
@@ -59,11 +64,34 @@ fun ArtistDetailsPage(
     modifier: Modifier = Modifier
 ) {
     val client = remember { KordClient.default }
+    val player = remember { PlayerManager.instance }
+    val currentTrack by player.currentTrack.collectAsState()
+    val playerState by player.state.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
     var artist by remember(artistId) { mutableStateOf<Artist?>(null) }
     var isLoading by remember(artistId) { mutableStateOf(true) }
     var errorMessage by remember(artistId) { mutableStateOf<String?>(null) }
+    var popularTracks by remember(artistId) { mutableStateOf<List<Track>?>(null) }
+    var popularTracksError by remember(artistId) { mutableStateOf<String?>(null) }
+    var popularTracksLoading by remember(artistId) { mutableStateOf(true) }
+    var popularTracksPage by remember(artistId) { mutableStateOf(0) }
+
+    fun loadPopularTracks() {
+        popularTracksLoading = true
+        popularTracksError = null
+        coroutineScope.launch {
+            client.getArtistPopularTracks(artistId)
+                .onSuccess { tracks ->
+                    popularTracks = tracks
+                    popularTracksLoading = false
+                }
+                .onFailure { error ->
+                    popularTracksError = error.message ?: "Не удалось загрузить популярные треки"
+                    popularTracksLoading = false
+                }
+        }
+    }
 
     fun loadArtist() {
         isLoading = true
@@ -95,6 +123,7 @@ fun ArtistDetailsPage(
 
     LaunchedEffect(artistId) {
         loadArtist()
+        loadPopularTracks()
     }
 
     Column(
@@ -213,6 +242,70 @@ fun ArtistDetailsPage(
                                             contentDescription = if (currentArtist.isStarred) "Удалить из избранного" else "В избранное",
                                             tint = if (currentArtist.isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                when {
+                                    popularTracksLoading -> {
+                                        Text(
+                                            text = "Популярные треки",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                                        )
+                                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                    }
+                                    popularTracksError != null -> {
+                                        Text(
+                                            text = "Популярные треки",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = popularTracksError ?: "Ошибка загрузки",
+                                                color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                            Button(onClick = { loadPopularTracks() }) { Text("Повторить") }
+                                        }
+                                    }
+                                    popularTracks.isNullOrEmpty() -> {
+                                        Text(
+                                            text = "Популярные треки",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                                        )
+                                        Text(
+                                            text = "Пока нет популярных треков",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    else -> {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        TracksSection(
+                                            tracks = popularTracks.orEmpty(),
+                                            currentTrack = currentTrack,
+                                            playerState = playerState,
+                                            page = popularTracksPage,
+                                            onPageChange = { popularTracksPage = it },
+                                            onTrackClick = { track ->
+                                                player.setQueue(
+                                                    tracks = popularTracks.orEmpty(),
+                                                    currentTrack = track,
+                                                    autoPlay = true
+                                                )
+                                            },
+                                            title = "Популярные треки"
                                         )
                                     }
                                 }

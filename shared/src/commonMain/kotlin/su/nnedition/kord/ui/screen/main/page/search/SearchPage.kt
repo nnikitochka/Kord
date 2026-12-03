@@ -52,6 +52,7 @@ import su.nnedition.kord.ui.navigation.LocalNavController
 import su.nnedition.kord.ui.screen.common.Page
 import su.nnedition.kord.ui.screen.main.page.detail.AlbumDetailsPage
 import su.nnedition.kord.ui.screen.main.page.detail.ArtistDetailsPage
+import su.nnedition.kord.ui.screen.main.page.search.section.TracksSection
 
 object SearchPage : Page {
     override val title: String = "Поиск"
@@ -224,7 +225,7 @@ object SearchPage : Page {
                                     // TOP: Tracks Block (2 columns)
                                     if (result.tracks.isNotEmpty()) {
                                         item {
-                                            su.nnedition.kord.ui.screen.main.page.search.section.TracksSection(
+                                            TracksSection(
                                                 tracks = result.tracks,
                                                 currentTrack = currentTrack,
                                                 playerState = playerState,
@@ -236,7 +237,8 @@ object SearchPage : Page {
                                                         currentTrack = track,
                                                         autoPlay = true
                                                     )
-                                                }
+                                                },
+                                                title = "Треки",
                                             )
                                         }
                                     }
