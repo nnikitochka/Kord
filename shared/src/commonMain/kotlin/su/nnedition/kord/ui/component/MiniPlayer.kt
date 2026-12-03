@@ -155,8 +155,11 @@ fun MiniPlayer(
                     lastFrameNanos = frameNanos
 
                     val elapsedSinceVlc = lastVlcTimeMark.elapsedNow().inWholeMilliseconds
-                    val expectedTarget = (lastVlcPosMs + elapsedSinceVlc).toFloat()
-                        .coerceIn(0f, trackDuration.toFloat().coerceAtLeast(1f))
+                    val expectedTarget = PlaybackPositionEstimate.targetMs(
+                        lastVlcPosMs,
+                        elapsedSinceVlc,
+                        trackDuration,
+                    ).toFloat()
 
                     val error = expectedTarget - displayPosMs
                     if (abs(error) > 1200f) {
@@ -165,7 +168,7 @@ fun MiniPlayer(
                         // Smooth proportional correction: advance by real frame delta and gently absorb jitter
                         val correction = error * 0.05f
                         displayPosMs = (displayPosMs + frameDeltaMs + correction)
-                            .coerceIn(0f, trackDuration.toFloat().coerceAtLeast(1f))
+                            .coerceIn(0f, expectedTarget)
                     }
                 }
             }

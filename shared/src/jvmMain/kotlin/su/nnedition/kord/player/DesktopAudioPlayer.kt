@@ -6,6 +6,9 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.UUID
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import su.nnedition.kord.data.remote.KordClient
@@ -52,11 +55,23 @@ class DesktopAudioPlayer : AudioPlayer {
     private var streamServer: HttpServer? = null
     private var streamExecutor: ExecutorService? = null
     private var streamPath: String = ""
+    private val lastVlcTimeChangeNanos = AtomicLong(System.nanoTime())
+    private val positionStallLogged = AtomicBoolean(false)
 
     init {
         playerScope.launch {
             while (true) {
                 ListeningReporter.sample(_currentTrack.value, _state.value, _positionMs.value)
+                if (_state.value == PlayerState.PLAYING &&
+                    System.nanoTime() - lastVlcTimeChangeNanos.get() > 10_000_000_000L &&
+                    positionStallLogged.compareAndSet(false, true)
+                ) {
+                    val vlcState = runCatching { playerComponent?.mediaPlayer()?.status()?.state() }.getOrNull()
+                    logger.w {
+                        "VLC position stopped changing: playerState=${_state.value}, vlcState=$vlcState, " +
+                            "trackId=${_currentTrack.value?.id}, positionMs=${_positionMs.value}, durationMs=${_durationMs.value}"
+                    }
+                }
                 delay(500.milliseconds)
             }
         }
@@ -71,14 +86,19 @@ class DesktopAudioPlayer : AudioPlayer {
 
             mp.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
                 override fun playing(mediaPlayer: MediaPlayer?) {
+                    logger.i { "VLC playing: trackId=${_currentTrack.value?.id}" }
+                    lastVlcTimeChangeNanos.set(System.nanoTime())
+                    positionStallLogged.set(false)
                     _state.value = PlayerState.PLAYING
                 }
 
                 override fun paused(mediaPlayer: MediaPlayer?) {
+                    logger.i { "VLC paused: trackId=${_currentTrack.value?.id}" }
                     _state.value = PlayerState.PAUSED
                 }
 
                 override fun stopped(mediaPlayer: MediaPlayer?) {
+                    logger.i { "VLC stopped: trackId=${_currentTrack.value?.id}" }
                     _state.value = PlayerState.IDLE
                 }
 
@@ -98,12 +118,17 @@ class DesktopAudioPlayer : AudioPlayer {
                 }
 
                 override fun error(mediaPlayer: MediaPlayer?) {
-                    logger.e { "Ошибка воспроизведения VLC MediaPlayer" }
+                    logger.e {
+                        "VLC playback error: trackId=${_currentTrack.value?.id}, " +
+                            "positionMs=${_positionMs.value}, durationMs=${_durationMs.value}"
+                    }
                     _state.value = PlayerState.ERROR
                 }
 
                 override fun timeChanged(mediaPlayer: MediaPlayer?, newTime: Long) {
                     _positionMs.value = newTime
+                    lastVlcTimeChangeNanos.set(System.nanoTime())
+                    positionStallLogged.set(false)
                 }
 
                 override fun lengthChanged(mediaPlayer: MediaPlayer?, newLength: Long) {
@@ -113,6 +138,7 @@ class DesktopAudioPlayer : AudioPlayer {
                 }
 
                 override fun buffering(mediaPlayer: MediaPlayer?, newCache: Float) {
+                    logger.d { "VLC buffering: cache=${newCache}%, trackId=${_currentTrack.value?.id}" }
                     if (newCache < 100f && _state.value == PlayerState.PLAYING) {
                         _state.value = PlayerState.BUFFERING
                     } else if (newCache >= 100f && _state.value == PlayerState.BUFFERING) {
@@ -216,6 +242,9 @@ class DesktopAudioPlayer : AudioPlayer {
                                 exchange.requestHeaders.getFirst(header)?.let { upstream.setRequestProperty(header, it) }
                             }
                             val status = upstream.responseCode
+                            val requestedRange = exchange.requestHeaders.getFirst("Range")
+                            val requestStartedNanos = System.nanoTime()
+                            var bytesCopied = 0L
                             if (status == 401) {
                                 KordClient.default.notifyUnauthorized(token)
                             }
@@ -229,12 +258,59 @@ class DesktopAudioPlayer : AudioPlayer {
                                 val length = upstream.getHeaderFieldLong("Content-Length", -1)
                                 exchange.sendResponseHeaders(status, if (length > 0) length else 0)
                                 val body = if (status >= 400) upstream.errorStream else upstream.inputStream
-                                body?.use { input -> exchange.responseBody.use { output -> input.copyTo(output) } }
+                                if (body != null) {
+                                    body.use { input ->
+                                        val output = exchange.responseBody
+                                        try {
+                                            output.use {
+                                                bytesCopied = StreamBodyCopier.copy(input, output, length)
+                                            }
+                                        } catch (error: UpstreamTruncatedException) {
+                                            bytesCopied = error.bytesCopied
+                                            logger.w(error) {
+                                                "Stream upstream truncated: trackId=$id, status=$status, range=$requestedRange, " +
+                                                    "bytes=$bytesCopied, expectedBytes=${error.expectedBytes}, " +
+                                                    "elapsedMs=${(System.nanoTime() - requestStartedNanos) / 1_000_000}"
+                                            }
+                                            throw error
+                                        } catch (error: DownstreamClosedException) {
+                                            bytesCopied = error.bytesCopied
+                                            logger.i {
+                                                "Stream downstream closed: trackId=$id, status=$status, range=$requestedRange, " +
+                                                    "bytes=$bytesCopied, expectedBytes=$length, " +
+                                                    "elapsedMs=${(System.nanoTime() - requestStartedNanos) / 1_000_000}"
+                                            }
+                                            throw error
+                                        } catch (error: IOException) {
+                                            if (length >= 0 && bytesCopied >= length) {
+                                                logger.i {
+                                                    "Stream downstream closed: trackId=$id, status=$status, range=$requestedRange, " +
+                                                        "bytes=$bytesCopied, expectedBytes=$length, phase=close, " +
+                                                        "elapsedMs=${(System.nanoTime() - requestStartedNanos) / 1_000_000}"
+                                                }
+                                                throw DownstreamClosedException(bytesCopied, error)
+                                            }
+                                            logger.w(error) {
+                                                "Stream upstream read failed: trackId=$id, status=$status, range=$requestedRange, " +
+                                                    "bytes=$bytesCopied, expectedBytes=$length, " +
+                                                    "elapsedMs=${(System.nanoTime() - requestStartedNanos) / 1_000_000}"
+                                            }
+                                            throw error
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                } catch (error: DownstreamClosedException) {
+                    // VLC closed or replaced its local HTTP request; this is not an upstream media failure.
+                } catch (error: UpstreamTruncatedException) {
+                    // The upstream ended before its declared Content-Length; the local response is incomplete too.
                 } catch (error: Exception) {
-                    logger.w { "Ошибка потока: ${error.message}" }
+                    logger.w(error) {
+                        "Stream proxy failed: method=${exchange.requestMethod}, range=${exchange.requestHeaders.getFirst("Range")}, " +
+                            "reason=${error.javaClass.simpleName}: ${error.message}"
+                    }
                     try {
                         exchange.sendResponseHeaders(502, -1)
                     } catch (_: Exception) {
