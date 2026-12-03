@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +24,7 @@ import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import uk.co.caprica.vlcj.player.base.State
 import uk.co.caprica.vlcj.player.component.AudioPlayerComponent
+import kotlin.time.Duration.Companion.milliseconds
 
 class DesktopAudioPlayer : AudioPlayer {
     private val logger = Logger.withTag("DesktopAudioPlayer")
@@ -51,6 +53,15 @@ class DesktopAudioPlayer : AudioPlayer {
     private var streamExecutor: ExecutorService? = null
     private var streamPath: String = ""
 
+    init {
+        playerScope.launch {
+            while (true) {
+                ListeningReporter.sample(_currentTrack.value, _state.value, _positionMs.value)
+                delay(500.milliseconds)
+            }
+        }
+    }
+
     private val playerComponent: AudioPlayerComponent? by lazy {
         try {
             val discovered = NativeDiscovery().discover()
@@ -72,6 +83,10 @@ class DesktopAudioPlayer : AudioPlayer {
                 }
 
                 override fun finished(mediaPlayer: MediaPlayer?) {
+                    // Finalize before VLC position is reset, so the last interval is retained.
+                    ListeningReporter.sample(_currentTrack.value, PlayerState.IDLE, _positionMs.value)
+                    ListeningReporter.finished()
+                    _state.value = PlayerState.IDLE
                     // Асинхронно переключаем на следующий трек в фоне, чтобы не блокировать LibVLC
                     playerScope.launch {
                         _positionMs.value = 0L
@@ -118,6 +133,8 @@ class DesktopAudioPlayer : AudioPlayer {
     }
 
     private fun playTrackInternal(track: Track, startPositionMs: Long) {
+        ListeningReporter.newTrack(track)
+        _state.value = PlayerState.BUFFERING
         _currentTrack.value = track
         _durationMs.value = track.durationSeconds * 1000L
         _positionMs.value = startPositionMs
@@ -306,6 +323,7 @@ class DesktopAudioPlayer : AudioPlayer {
     }
 
     override fun pause() {
+        ListeningReporter.sample(_currentTrack.value, PlayerState.PAUSED, _positionMs.value)
         _state.value = PlayerState.PAUSED
         playerScope.launch {
             try {
@@ -343,6 +361,8 @@ class DesktopAudioPlayer : AudioPlayer {
     }
 
     override fun stop() {
+        ListeningReporter.sample(_currentTrack.value, PlayerState.IDLE, _positionMs.value)
+        ListeningReporter.stopped()
         _state.value = PlayerState.IDLE
         _positionMs.value = 0L
         loadedMediaTrackId = null
@@ -356,6 +376,7 @@ class DesktopAudioPlayer : AudioPlayer {
     }
 
     override fun seekTo(positionMs: Long) {
+        ListeningReporter.beforeSeek()
         _positionMs.value = positionMs
         playerScope.launch {
             try {

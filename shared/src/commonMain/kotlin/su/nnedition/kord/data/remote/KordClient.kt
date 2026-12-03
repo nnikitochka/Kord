@@ -11,6 +11,7 @@ import io.ktor.client.request.request
 import io.ktor.client.request.post
 import io.ktor.http.encodeURLPathPart
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.contentOrNull
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.request.bearerAuth
@@ -48,8 +49,10 @@ import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.model.User
 import su.nnedition.kord.data.remote.mapper.KordinatorMapper
 import su.nnedition.kord.util.KermitKtorLogger
+import kotlin.concurrent.Volatile
 
 class KordClient(
+    @Volatile
     private var config: ServerConfig = ServerConfig()
 ) {
     val logger = Logger.withTag("KordClient")
@@ -437,6 +440,71 @@ class KordClient(
         }
         check(response.status.value in 200..299) { "Ошибка сохранения очереди: HTTP ${response.status.value}" }
         response.bodyAsText()
+    }
+
+    suspend fun registerListeningSession(
+        sessionId: String,
+        trackId: Long,
+        configSnapshot: ServerConfig,
+    ) {
+        val baseUrl = configSnapshot.baseUrl
+        val token = requireNotNull(configSnapshot.token) { "Нет активной сессии" }
+        val body = buildJsonObject {
+            put("sessionId", JsonPrimitive(sessionId))
+            put("trackId", JsonPrimitive(trackId))
+        }
+        val response = httpClient.post("$baseUrl/api/v1/listening/sessions") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        if (response.status.value !in 200..299) {
+            throw ListeningApiException(
+                statusCode = response.status.value,
+                message = "Ошибка сервера: HTTP ${response.status.value}",
+            )
+        }
+    }
+
+    suspend fun sendListeningSegments(
+        events: List<ListeningSegmentEvent>,
+        configSnapshot: ServerConfig,
+    ): Set<String> {
+        require(events.isNotEmpty())
+        val baseUrl = configSnapshot.baseUrl
+        val token = requireNotNull(configSnapshot.token) { "Нет активной сессии" }
+        val body = buildJsonObject {
+            put("events", JsonArray(events.map { event ->
+                buildJsonObject {
+                    put("eventId", JsonPrimitive(event.eventId))
+                    put("sessionId", JsonPrimitive(event.sessionId))
+                    put("trackId", JsonPrimitive(event.trackId))
+                    put("startMs", JsonPrimitive(event.startMs))
+                    put("endMs", JsonPrimitive(event.endMs))
+                }
+            }))
+        }
+        val response = httpClient.post("$baseUrl/api/v1/listening/segments") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        if (response.status.value !in 200..299) {
+            throw ListeningApiException(
+                statusCode = response.status.value,
+                message = "Ошибка сервера: HTTP ${response.status.value}",
+            )
+        }
+        return json.parseToJsonElement(response.bodyAsText()).jsonObject["acceptedEventIds"]
+            ?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toSet().orEmpty()
     }
 
     suspend fun getUser(username: String): Result<User> = runCatching {
