@@ -1,11 +1,13 @@
 package su.nnedition.kord.ui.screen.main.page.search
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,28 +54,32 @@ fun SearchTrackGridItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
     var isFavorite by remember { mutableStateOf(false) }
 
     val backgroundColor by animateColorAsState(
         targetValue = when {
-            isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-            isHovered -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            isPressed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+            isHovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
             else -> Color.Transparent
         },
-        animationSpec = tween(durationMillis = 150)
+        animationSpec = tween(
+            durationMillis = 250,
+            easing = FastOutSlowInEasing,
+        )
     )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(backgroundColor)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Track Cover
@@ -85,7 +91,7 @@ fun SearchTrackGridItem(
                 url = track.coverArtUrl,
                 contentDescription = track.title,
                 modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(8.dp),
                 accentColor = track.accentColor,
                 fallbackIcon = Icons.Default.MusicNote,
                 iconSize = 20.dp
@@ -95,7 +101,7 @@ fun SearchTrackGridItem(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color.Black.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center
                 ) {
