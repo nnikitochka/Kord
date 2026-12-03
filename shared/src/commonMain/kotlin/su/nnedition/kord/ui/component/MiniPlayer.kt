@@ -257,12 +257,12 @@ fun MiniPlayer(
                         val progress = currentProgressProvider()
                         val playedWidth = size.width * progress
                         drawRect(
-                            color = playedBgColor,
+                            color = playedBgColor.copy(alpha = 0.7f),
                             topLeft = Offset.Zero,
                             size = Size(playedWidth, size.height)
                         )
                         drawRect(
-                            color = unplayedBgColor,
+                            color = unplayedBgColor.copy(alpha = 0.7f),
                             topLeft = Offset(playedWidth, 0f),
                             size = Size(size.width - playedWidth, size.height)
                         )
