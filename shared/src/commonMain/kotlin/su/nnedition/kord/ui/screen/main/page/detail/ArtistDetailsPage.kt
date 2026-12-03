@@ -46,7 +46,7 @@ import su.nnedition.kord.data.model.sortedByReleaseDateDescending
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.ui.component.image.CoverImage
 import su.nnedition.kord.ui.component.scroll.smoothWheelScroll
-import su.nnedition.kord.ui.screen.main.page.home.NewestReleaseCard
+import su.nnedition.kord.ui.component.AlbumCard
 
 private val MaxAlbumCardWidth = 200.dp
 private val AlbumCardSpacing = 8.dp
@@ -238,8 +238,9 @@ fun ArtistDetailsPage(
                                 horizontalArrangement = Arrangement.spacedBy(AlbumCardSpacing)
                             ) {
                                 albums.forEach { album ->
-                                    NewestReleaseCard(
+                                    AlbumCard(
                                         album = album,
+                                        showReleaseDetails = true,
                                         onClick = { onAlbumClick(album) },
                                         cardWidth = albumCardWidth,
                                     )

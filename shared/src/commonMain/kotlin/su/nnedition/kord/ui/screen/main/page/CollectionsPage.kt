@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -63,7 +62,7 @@ import su.nnedition.kord.ui.screen.main.page.collections.CollectionsEmptyView
 import su.nnedition.kord.ui.screen.main.page.collections.CollectionsTrackItem
 import su.nnedition.kord.ui.screen.main.page.detail.AlbumDetailsPage
 import su.nnedition.kord.ui.screen.main.page.detail.ArtistDetailsPage
-import su.nnedition.kord.ui.screen.main.page.search.SearchAlbumCard
+import su.nnedition.kord.ui.component.AlbumCard
 import su.nnedition.kord.ui.screen.main.page.search.SearchArtistCard
 
 object CollectionsPage : Page {
@@ -342,7 +341,7 @@ object CollectionsPage : Page {
                                             items = starred.albums,
                                             key = { it.id }
                                         ) { album ->
-                                            SearchAlbumCard(
+                                            AlbumCard(
                                                 album = album,
                                                 onClick = {
                                                     if (navController != null) {

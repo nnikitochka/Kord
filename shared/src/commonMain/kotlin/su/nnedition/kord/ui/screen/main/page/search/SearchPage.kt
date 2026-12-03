@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import su.nnedition.kord.data.model.SearchResult
+import su.nnedition.kord.ui.component.AlbumCard
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.player.PlayerManager
 import su.nnedition.kord.player.PlayerState
@@ -345,7 +346,7 @@ object SearchPage : Page {
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
                                             albumRow.forEach { album ->
-                                                SearchAlbumCard(
+                                                AlbumCard(
                                                     album = album,
                                                     onClick = {
                                                         if (navController != null) {

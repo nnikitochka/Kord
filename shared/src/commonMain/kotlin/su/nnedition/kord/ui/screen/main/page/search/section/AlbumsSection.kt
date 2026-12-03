@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import su.nnedition.kord.data.model.Album
-import su.nnedition.kord.ui.screen.main.page.search.SearchAlbumCard
+import su.nnedition.kord.ui.component.AlbumCard
 
 @Composable
 fun AlbumsSection(
@@ -39,7 +39,7 @@ fun AlbumsSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             albums.forEach { album ->
-                SearchAlbumCard(
+                AlbumCard(
                     album = album,
                     onClick = { onAlbumClick(album) }
                 )
