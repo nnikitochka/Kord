@@ -1,4 +1,4 @@
-package su.nnedition.kord.ui.screen.admin.page
+package su.nnedition.kord.ui.screen.admin.page.folder
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +54,7 @@ import su.nnedition.kord.data.model.MusicFolder
 import su.nnedition.kord.data.model.ScanStatus
 import su.nnedition.kord.data.remote.KordClient
 import su.nnedition.kord.ui.component.scroll.smoothVerticalScroll
+import su.nnedition.kord.ui.screen.admin.page.folder.music.AddMusicFolderDialog
 import su.nnedition.kord.ui.screen.common.Page
 
 object AdminFoldersPage : Page {
@@ -69,9 +70,7 @@ object AdminFoldersPage : Page {
         var isLoading by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         var messageIsError by remember { mutableStateOf(false) }
-        var newFolderName by remember { mutableStateOf("") }
-        var newFolderPath by remember { mutableStateOf("") }
-        var isCreatingFolder by remember { mutableStateOf(false) }
+        var isAddFolderDialogVisible by remember { mutableStateOf(false) }
         var folderToDelete by remember { mutableStateOf<MusicFolder?>(null) }
         var isDeletingFolder by remember { mutableStateOf(false) }
 
@@ -82,6 +81,9 @@ object AdminFoldersPage : Page {
                 KordClient.default.getScanStatus().onSuccess {
                     scanStatus = it
                     isScanning = it.isScanning
+                    if (!it.isScanning) {
+                        KordClient.default.getMusicFolders().onSuccess { folders = it }
+                    }
                 }
                 isLoading = false
             }
@@ -92,12 +94,16 @@ object AdminFoldersPage : Page {
         }
 
         LaunchedEffect(isScanning) {
-            while (isActive && isScanning) {
-                delay(2000L.milliseconds)
-                KordClient.default.getScanStatus().onSuccess {
-                    scanStatus = it
-                    isScanning = it.isScanning
+            if (isScanning) {
+                while (isActive && isScanning) {
+                    delay(2000L.milliseconds)
+                    KordClient.default.getScanStatus().onSuccess {
+                        scanStatus = it
+                        isScanning = it.isScanning
+                    }
                 }
+            } else {
+                KordClient.default.getMusicFolders().onSuccess { folders = it }
             }
         }
 
@@ -113,98 +119,14 @@ object AdminFoldersPage : Page {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text(
-                        text = "Медиатека и сканирование",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Управление источниками музыки, путями и переиндексация",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Медиатека и сканирование",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
 
                 IconButton(onClick = { loadData() }) {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = "Обновить")
-                }
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                )
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Добавить папку библиотеки",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Укажите путь, который доступен серверу Kordinator.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = newFolderName,
-                            onValueChange = { newFolderName = it },
-                            modifier = Modifier.weight(1f),
-                            label = { Text("Название") },
-                            singleLine = true,
-                            enabled = !isCreatingFolder,
-                        )
-                        OutlinedTextField(
-                            value = newFolderPath,
-                            onValueChange = { newFolderPath = it },
-                            modifier = Modifier.weight(2f),
-                            label = { Text("Путь на сервере") },
-                            placeholder = { Text("/mnt/music") },
-                            singleLine = true,
-                            enabled = !isCreatingFolder,
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                isCreatingFolder = true
-                                KordClient.default.createMusicFolder(newFolderName, newFolderPath)
-                                    .onSuccess {
-                                        newFolderName = ""
-                                        newFolderPath = ""
-                                        message = "Библиотека добавлена. Запустите сканирование, чтобы загрузить каталог."
-                                        messageIsError = false
-                                        loadData()
-                                    }
-                                    .onFailure {
-                                        message = it.message ?: "Не удалось добавить библиотеку"
-                                        messageIsError = true
-                                    }
-                                isCreatingFolder = false
-                            }
-                        },
-                        enabled = !isCreatingFolder && newFolderName.isNotBlank() && newFolderPath.isNotBlank(),
-                    ) {
-                        Text(if (isCreatingFolder) "Добавление..." else "Добавить библиотеку")
-                    }
-                    message?.let { text ->
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (messageIsError) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
             }
 
@@ -345,6 +267,9 @@ object AdminFoldersPage : Page {
                                     KordClient.default.startScan().onSuccess {
                                         scanStatus = it
                                         isScanning = it.isScanning
+                                        if (!it.isScanning) {
+                                            KordClient.default.getMusicFolders().onSuccess { folders = it }
+                                        }
                                     }.onFailure {
                                         isScanning = false
                                         message = it.message
@@ -370,6 +295,9 @@ object AdminFoldersPage : Page {
                                     KordClient.default.startScan().onSuccess {
                                         scanStatus = it
                                         isScanning = it.isScanning
+                                        if (!it.isScanning) {
+                                            KordClient.default.getMusicFolders().onSuccess { folders = it }
+                                        }
                                     }.onFailure {
                                         isScanning = false
                                         message = it.message
@@ -392,11 +320,40 @@ object AdminFoldersPage : Page {
             }
 
             // Список музыкальных папок
-            Text(
-                text = "Подключённые директории хранения",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Подключённые директории хранения",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+
+                IconButton(
+                    onClick = {
+                        isAddFolderDialogVisible = true
+                        message = null
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Добавить библиотеку",
+                    )
+                }
+            }
+
+            if (!isAddFolderDialogVisible) {
+                message?.let { text ->
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (messageIsError) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             if (isLoading && folders.isEmpty()) {
                 Box(
@@ -476,6 +433,15 @@ object AdminFoldersPage : Page {
                                                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
+                                        Text(
+                                            text = "Треков: ${folder.trackCount?.toString() ?: "—"}",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
                                     }
 
                                     val displayPath = folder.path ?: "Локальная папка библиотеки сервера"
@@ -502,6 +468,18 @@ object AdminFoldersPage : Page {
                     }
                 }
             }
+
+            AddMusicFolderDialog(
+                visible = isAddFolderDialogVisible,
+                onDismiss = { isAddFolderDialogVisible = false },
+                onCreated = {
+                    message =
+                        "Библиотека добавлена. Запустите сканирование, чтобы загрузить каталог."
+                    messageIsError = false
+                    isAddFolderDialogVisible = false
+                    loadData()
+                },
+            )
 
             folderToDelete?.let { folder ->
                 AlertDialog(
@@ -551,7 +529,7 @@ object AdminFoldersPage : Page {
     }
 }
 
-@Preview
+@Preview(widthDp = 800)
 @Composable
 private fun AdminFoldersPagePreview() {
     AdminFoldersPage.Content(modifier = Modifier.fillMaxSize())

@@ -54,6 +54,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.serialization.json.Json
 import androidx.navigation.toRoute
 import kord.shared.generated.resources.Res
 import kord.shared.generated.resources.app_shell_background
@@ -63,6 +64,8 @@ import su.nnedition.kord.player.PlayerManager
 import su.nnedition.kord.service.AuthService
 import su.nnedition.kord.ui.component.MiniPlayer
 import su.nnedition.kord.ui.navigation.AdminFoldersRoute
+import su.nnedition.kord.ui.navigation.AdminMetadataIssuesRoute
+import su.nnedition.kord.ui.navigation.AdminMetadataIssueDetailRoute
 import su.nnedition.kord.ui.navigation.AdminServerRoute
 import su.nnedition.kord.ui.navigation.AdminUsersRoute
 import su.nnedition.kord.ui.navigation.AlbumDetailRoute
@@ -75,7 +78,9 @@ import su.nnedition.kord.ui.navigation.PlaylistDetailRoute
 import su.nnedition.kord.ui.navigation.PlaylistsRoute
 import su.nnedition.kord.ui.navigation.SearchRoute
 import su.nnedition.kord.ui.navigation.SettingsRoute
-import su.nnedition.kord.ui.screen.admin.page.AdminFoldersPage
+import su.nnedition.kord.ui.screen.admin.page.folder.AdminFoldersPage
+import su.nnedition.kord.ui.screen.admin.page.meta.issue.AdminMetadataIssuesPage
+import su.nnedition.kord.ui.screen.admin.page.meta.issue.AdminMetadataIssueDetailPage
 import su.nnedition.kord.ui.screen.admin.page.AdminServerPage
 import su.nnedition.kord.ui.screen.admin.page.AdminUsersPage
 import su.nnedition.kord.ui.screen.common.NavIconButton
@@ -107,6 +112,8 @@ fun AppShellScreen(
 
     val isInAdmin = currentDestination?.hasRoute<AdminUsersRoute>() == true ||
             currentDestination?.hasRoute<AdminFoldersRoute>() == true ||
+            currentDestination?.hasRoute<AdminMetadataIssuesRoute>() == true ||
+            currentDestination?.hasRoute<AdminMetadataIssueDetailRoute>() == true ||
             currentDestination?.hasRoute<AdminServerRoute>() == true
 
     var sidebarBounds by remember { mutableStateOf<Rect?>(null) }
@@ -194,6 +201,19 @@ fun AppShellScreen(
                                 isSelected = currentDestination.hasRoute<AdminFoldersRoute>(),
                                 onClick = {
                                     navController.navigate(AdminFoldersRoute) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            )
+                            NavIconButton(
+                                icon = AdminMetadataIssuesPage.icon,
+                                contentDescription = AdminMetadataIssuesPage.title,
+                                isSelected = currentDestination.hasRoute<AdminMetadataIssuesRoute>() ||
+                                        currentDestination.hasRoute<AdminMetadataIssueDetailRoute>(),
+                                onClick = {
+                                    navController.navigate(AdminMetadataIssuesRoute) {
                                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                         launchSingleTop = true
                                         restoreState = true
@@ -380,6 +400,17 @@ fun AppShellScreen(
                             }
                             composable<AdminFoldersRoute> {
                                 AdminFoldersPage.Content(modifier = Modifier.fillMaxSize())
+                            }
+                            composable<AdminMetadataIssuesRoute> {
+                                AdminMetadataIssuesPage.Content(modifier = Modifier.fillMaxSize())
+                            }
+                            composable<AdminMetadataIssueDetailRoute> { backStackEntry ->
+                                val route = backStackEntry.toRoute<AdminMetadataIssueDetailRoute>()
+                                AdminMetadataIssueDetailPage(
+                                    issue = Json.decodeFromString(route.serializedIssue),
+                                    onBack = { navController.popBackStack() },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
                             composable<AdminServerRoute> {
                                 AdminServerPage.Content(modifier = Modifier.fillMaxSize())

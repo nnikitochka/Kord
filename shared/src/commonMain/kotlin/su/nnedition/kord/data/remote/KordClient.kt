@@ -37,6 +37,8 @@ import su.nnedition.kord.data.model.Album
 import su.nnedition.kord.data.model.AlbumListType
 import su.nnedition.kord.data.model.Artist
 import su.nnedition.kord.data.model.MusicFolder
+import su.nnedition.kord.data.model.MetadataIssue
+import su.nnedition.kord.data.model.MetadataIssuePage
 import su.nnedition.kord.data.model.NowPlayingItem
 import su.nnedition.kord.data.model.PlayQueue
 import su.nnedition.kord.data.model.Playlist
@@ -590,8 +592,56 @@ class KordClient(
                 id = requireNotNull(folder.string("id")).toInt(),
                 name = requireNotNull(folder.string("name")),
                 path = folder.string("path"),
+                trackCount = folder.string("trackCount")?.toIntOrNull(),
             )
+        }.sortedBy { it.id }
+    }
+
+    suspend fun getMetadataIssues(libraryId: String?, type: String?, offset: Int): Result<MetadataIssuePage> = runCatching {
+        val params = buildMap {
+            if (!libraryId.isNullOrBlank()) put("libraryId", libraryId)
+            if (!type.isNullOrBlank()) put("type", type)
+            put("limit", "50")
+            put("offset", offset.toString())
         }
+        val page = apiGet("admin/metadata-issues", params).jsonObject
+        MetadataIssuePage(
+            items = page.array("items").map { entry ->
+                val item = entry.jsonObject
+                MetadataIssue(
+                    trackId = requireNotNull(item.string("trackId")),
+                    directoryId = requireNotNull(item.string("directoryId")),
+                    libraryId = requireNotNull(item.string("libraryId")),
+                    relativePath = item.string("relativePath") ?: "",
+                    title = item.string("title") ?: "Без названия",
+                    artist = item.string("artist") ?: "Неизвестный исполнитель",
+                    album = item.string("album") ?: "Без альбома",
+                    albumArtist = item.string("albumArtist"),
+                    releaseDate = item.string("releaseDate"),
+                    issueTypes = item.array("issueTypes").map { it.jsonPrimitive.content },
+                    coverArtUrl = "${config.baseUrl}/api/v1/tracks/${requireNotNull(item.string("trackId")).encodeURLPathPart()}/artwork",
+                )
+            },
+            hasMore = page["hasMore"]?.jsonPrimitive?.content == "true",
+        )
+    }
+
+    suspend fun updateTrackTags(trackId: String, releaseDate: String?, albumArtist: String?): Result<Boolean> = runCatching {
+        val body = buildJsonObject {
+            if (releaseDate != null) put("releaseDate", JsonPrimitive(releaseDate))
+            if (albumArtist != null) put("albumArtist", JsonPrimitive(albumArtist))
+        }
+        val result = apiMutateForJson("tracks/${trackId.encodeURLPathPart()}/tags", HttpMethod.Put, body).jsonObject
+        result.string("result") == "UPDATED"
+    }
+
+    suspend fun embedTrackArtwork(trackId: String, bytes: ByteArray, contentType: String): Result<Unit> = runCatching {
+        require(contentType in setOf("image/jpeg", "image/png", "image/gif")) { "Поддерживаются JPEG, PNG и GIF" }
+        apiPutBytes(
+            "tracks/${trackId.encodeURLPathPart()}/artwork/embed",
+            bytes,
+            contentType,
+        )
     }
 
     suspend fun startScan(): Result<ScanStatus> = runCatching {
@@ -653,6 +703,14 @@ class KordClient(
         method: HttpMethod,
         body: JsonObject? = null,
     ) {
+        apiMutateForJson(path, method, body)
+    }
+
+    private suspend fun apiMutateForJson(
+        path: String,
+        method: HttpMethod,
+        body: JsonObject? = null,
+    ): JsonElement {
         val token = requireNotNull(config.token) { "Нет активной сессии" }
         val response = httpClient.request("${config.baseUrl}/api/v1/$path") {
             this.method = method
@@ -675,6 +733,26 @@ class KordClient(
                 serverMessage?.let { "Ошибка сервера: HTTP ${response.status.value}: $it" }
                     ?: "Ошибка сервера: HTTP ${response.status.value}"
             )
+        }
+        return if (responseBody.isBlank()) JsonNull else json.parseToJsonElement(responseBody)
+    }
+
+    private suspend fun apiPutBytes(path: String, bytes: ByteArray, contentType: String) {
+        val token = requireNotNull(config.token) { "Нет активной сессии" }
+        val response = httpClient.request("${config.baseUrl}/api/v1/$path") {
+            method = HttpMethod.Put
+            bearerAuth(token)
+            contentType(ContentType.parse(contentType))
+            setBody(bytes)
+        }
+        if (response.status.value == 401) {
+            expiredSessionEvents.tryEmit(token)
+            throw AuthenticationException("Сессия истекла или была отозвана")
+        }
+        val body = response.bodyAsText()
+        if (response.status.value !in 200..299) {
+            val serverMessage = runCatching { json.parseToJsonElement(body).jsonObject.string("message") }.getOrNull()
+            throw IllegalStateException(serverMessage ?: "Ошибка сервера: HTTP ${response.status.value}")
         }
     }
 

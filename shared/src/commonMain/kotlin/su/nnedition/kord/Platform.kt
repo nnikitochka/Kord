@@ -11,3 +11,11 @@ expect fun getPlatform(): Platform
 
 @Composable
 expect fun Modifier.onHover(onEnter: () -> Unit, onExit: () -> Unit): Modifier
+
+data class SelectedArtworkFile(val bytes: ByteArray, val contentType: String, val name: String)
+
+@Composable
+expect fun rememberArtworkFilePicker(
+    onSelected: (SelectedArtworkFile) -> Unit,
+    onError: (String) -> Unit,
+): () -> Unit
