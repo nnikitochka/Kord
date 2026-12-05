@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Kord
+Comment=Desktop client for Kordinator
+Exec=AppRun
+Icon=Kord
+Terminal=false
+Categories=AudioVideo;Player;
+StartupWMClass=Kord
