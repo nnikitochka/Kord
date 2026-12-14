@@ -21,85 +21,150 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
+
+private val monthNames = listOf(
+    "Янв", "Фев", "Мар", "Апр", "Май", "Июн",
+    "Июл", "Авг", "Сен", "Окт", "Ноя", "Дек",
+)
 
 @Composable
 fun ActivityHeatmap(modifier: Modifier = Modifier) {
-    val weeks = 52
-    val days = 7
-    val cellSize = 10.dp
-    val cellSpacing = 3.dp
-    val months = listOf("Дек", "Янв", "Фев", "Мар", "Апр", "Май", "Июн", "Июл", "Авг", "Сен", "Окт", "Ноя")
+    val year = Clock.System.now()
+        .toLocalDateTime(TimeZone.currentSystemDefault())
+        .year
+    val months = heatmapMonths(year)
+    val yearFirstWeekday = LocalDate(year, 1, 1).dayOfWeek.ordinal
+    val cellSize = 15.dp
+    val cellSpacing = 4.dp
+    val labelWidth = 34.dp
+    val accent = Color(0xFFFAEE00)
 
     Card(
-        colors = CardDefaults.cardColors().copy(
-            containerColor = Color(0xFF252525)
-        ),
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
     ) {
-        Column(modifier = modifier.horizontalScroll(rememberScrollState())) {
-            Row(
-                modifier = Modifier
-                    .width((cellSize + cellSpacing) * weeks + 34.dp)
-                    .padding(start = 34.dp),
-            ) {
-                months.forEach { month ->
-                    Box(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = month,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            WeekdayLabels(cellSize, cellSpacing, labelWidth)
+            Spacer(Modifier.width(8.dp))
+            Column {
+                MonthHeaders(months, cellSize, cellSpacing)
+                Spacer(Modifier.height(8.dp))
+                MonthColumns(months, yearFirstWeekday, cellSize, cellSpacing, accent)
             }
+        }
+    }
+}
 
-            Spacer(Modifier.height(4.dp))
+@Composable
+private fun WeekdayLabels(cellSize: Dp, cellSpacing: Dp, labelWidth: Dp) {
+    Column(
+        modifier = Modifier.padding(top = 24.dp).width(labelWidth),
+        verticalArrangement = Arrangement.spacedBy(cellSpacing),
+    ) {
+        listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { day ->
+            Box(
+                modifier = Modifier.size(width = labelWidth, height = cellSize),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = day,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Column(
-                    modifier = Modifier.width(30.dp),
-                ) {
-                    listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { day ->
-                        Box(
-                            modifier = Modifier.height(cellSize + cellSpacing),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (day.isNotEmpty()) {
-                                Text(
-                                    text = day,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 11.sp,
-                                )
-                            }
-                        }
-                    }
-                }
+@Composable
+private fun MonthHeaders(months: List<HeatmapMonth>, cellSize: Dp, cellSpacing: Dp) {
+    Row(horizontalArrangement = Arrangement.spacedBy(cellSpacing)) {
+        months.forEach { month ->
+            Box(modifier = Modifier.width(monthWidth(month.weekCount, cellSize, cellSpacing))) {
+                Text(
+                    text = monthNames[month.month - 1],
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
 
-                Row(horizontalArrangement = Arrangement.spacedBy(cellSpacing)) {
-                    repeat(weeks) { week ->
-                        Column(verticalArrangement = Arrangement.spacedBy(cellSpacing)) {
-                            repeat(days) { day ->
-                                val sample = (week * 17 + day * 31 + week * day * 7) % 19
-                                val level = if (sample < 8) 0 else (sample - 8) % 4 + 1
-                                val color = if (level == 0) {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                } else {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.2f + level * 0.2f)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(cellSize)
-                                        .background(color, RoundedCornerShape(2.dp)),
-                                )
-                            }
-                        }
+@Composable
+private fun MonthColumns(
+    months: List<HeatmapMonth>,
+    yearFirstWeekday: Int,
+    cellSize: Dp,
+    cellSpacing: Dp,
+    accent: Color,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(cellSpacing)) {
+        months.forEach { month ->
+            MonthGrid(month, yearFirstWeekday, cellSize, cellSpacing, accent)
+        }
+    }
+}
+
+@Composable
+private fun MonthGrid(
+    month: HeatmapMonth,
+    yearFirstWeekday: Int,
+    cellSize: Dp,
+    cellSpacing: Dp,
+    accent: Color,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(cellSpacing)) {
+        repeat(month.weekCount) { monthWeek ->
+            Column(verticalArrangement = Arrangement.spacedBy(cellSpacing)) {
+                repeat(7) { weekday ->
+                    val dayOfMonth = month.dayAt(monthWeek, weekday)
+                    if (dayOfMonth != null) {
+                        val date = month.firstDay.plus(dayOfMonth - 1, DateTimeUnit.DAY)
+                        val day = date.dayOfWeek.ordinal
+                        val week = (yearFirstWeekday + date.dayOfYear - 1) / 7
+                        ActivityCell(week, day, cellSize, accent)
+                    } else {
+                        Spacer(Modifier.size(cellSize))
                     }
                 }
             }
         }
-
     }
 }
+
+@Composable
+private fun ActivityCell(week: Int, day: Int, cellSize: Dp, accent: Color) {
+    val sample = (week * 17 + day * 31 + week * day * 7) % 19
+    val level = if (sample < 8) 0 else (sample - 8) % 4 + 1
+    val color = if (level == 0) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    } else {
+        accent.copy(alpha = 0.22f + level * 0.19f)
+    }
+    Box(
+        modifier = Modifier
+            .size(cellSize)
+            .background(color, RoundedCornerShape(4.dp)),
+    )
+}
+
+private fun monthWidth(weeks: Int, cellSize: Dp, cellSpacing: Dp): Dp =
+    cellSize * weeks + cellSpacing * (weeks - 1)
