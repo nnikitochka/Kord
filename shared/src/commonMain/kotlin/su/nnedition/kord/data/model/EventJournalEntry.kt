@@ -1,0 +1,18 @@
+package su.nnedition.kord.data.model
+
+data class EventJournalEntry(
+    val id: String,
+    val occurredAt: String,
+    val category: String,
+    val action: String,
+    val initiatorType: String,
+    val initiatorId: String?,
+    val initiatorName: String?,
+    val targetType: String?,
+    val targetId: String?,
+    val targetName: String?,
+    val result: String,
+    val summary: String?,
+    val details: Map<String, String>,
+    val operationId: String?,
+)

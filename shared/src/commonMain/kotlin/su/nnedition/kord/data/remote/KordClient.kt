@@ -48,6 +48,9 @@ import su.nnedition.kord.data.model.ServerHealthInfo
 import su.nnedition.kord.data.model.ServerHealthComponent
 import su.nnedition.kord.data.model.StarredCollection
 import su.nnedition.kord.data.model.Track
+import su.nnedition.kord.data.model.EventJournalEntry
+import su.nnedition.kord.data.model.EventJournalPage
+import su.nnedition.kord.data.model.EventJournalSettings
 import su.nnedition.kord.data.model.User
 import su.nnedition.kord.data.remote.mapper.KordinatorMapper
 import su.nnedition.kord.util.KermitKtorLogger
@@ -625,6 +628,60 @@ class KordClient(
             hasMore = page["hasMore"]?.jsonPrimitive?.content == "true",
         )
     }
+
+    suspend fun getEventJournal(
+        cursor: String? = null, limit: Int = 50, from: String? = null, to: String? = null,
+        category: String? = null, initiator: String? = null, initiatorType: String? = null,
+        target: String? = null, result: String? = null,
+    ): Result<EventJournalPage> = runCatching {
+        val params = buildMap {
+            put("limit", limit.coerceIn(1, 100).toString())
+            listOf("cursor" to cursor, "from" to from, "to" to to, "category" to category,
+                "initiator" to initiator, "initiatorType" to initiatorType, "target" to target,
+                "result" to result).forEach { (key, value) -> if (!value.isNullOrBlank()) put(key, value) }
+        }
+        val page = apiGet("admin/event-journal", params).jsonObject
+        EventJournalPage(
+            events = page.array("events").map { raw ->
+                val e = raw.jsonObject
+                EventJournalEntry(
+                    id = e.string("id").orEmpty(), occurredAt = e.string("occurredAt").orEmpty(),
+                    category = e.string("category").orEmpty(), action = e.string("action").orEmpty(),
+                    initiatorType = e.string("initiatorType").orEmpty(), initiatorId = e.string("initiatorId"),
+                    initiatorName = e.string("initiatorName"), targetType = e.string("targetType"),
+                    targetId = e.string("targetId"), targetName = e.string("targetName"),
+                    result = e.string("result").orEmpty(), summary = e.string("summary"),
+                    details = e["details"]?.let { obj -> if (obj is JsonObject) obj.mapValues { it.value.jsonPrimitive.content } else emptyMap() } ?: emptyMap(),
+                    operationId = e.string("operationId"),
+                )
+            },
+            nextCursor = page.string("nextCursor"),
+            unavailableArchives = page.array("unavailableArchives").map { it.jsonObject.let { a -> "${a.string("from").orEmpty()} — ${a.string("to").orEmpty()}" } },
+        )
+    }
+
+    suspend fun getEventJournalSettings(): Result<EventJournalSettings> = runCatching {
+        mapEventJournalSettings(apiGet("admin/event-journal/settings").jsonObject)
+    }
+
+    suspend fun updateEventJournalSettings(archivePath: String, hotDays: Int): Result<EventJournalSettings> = runCatching {
+        val body = buildJsonObject {
+            put("archivePath", JsonPrimitive(archivePath))
+            put("hotDays", JsonPrimitive(hotDays))
+        }
+        mapEventJournalSettings(apiMutateForJson("admin/event-journal/settings", HttpMethod.Put, body).jsonObject)
+    }
+
+    suspend fun archiveEventJournal(): Result<Unit> = runCatching {
+        apiMutate("admin/event-journal/archive", HttpMethod.Post)
+    }
+
+    private fun mapEventJournalSettings(value: JsonObject) = EventJournalSettings(
+        archivePath = value.string("archivePath").orEmpty(), defaultArchivePath = value.string("defaultArchivePath").orEmpty(),
+        hotDays = value.string("hotDays")?.toIntOrNull() ?: 30, lastRunAt = value.string("lastRunAt"),
+        lastRunResult = value.string("lastRunResult"), lastRunMessage = value.string("lastRunMessage"),
+        running = value.string("running") == "true",
+    )
 
     suspend fun updateTrackTags(trackId: String, releaseDate: String?, albumArtist: String?): Result<Boolean> = runCatching {
         val body = buildJsonObject {

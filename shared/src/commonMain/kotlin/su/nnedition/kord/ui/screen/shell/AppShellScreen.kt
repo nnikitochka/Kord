@@ -67,6 +67,7 @@ import su.nnedition.kord.ui.navigation.AdminFoldersRoute
 import su.nnedition.kord.ui.navigation.AdminMetadataIssuesRoute
 import su.nnedition.kord.ui.navigation.AdminMetadataIssueDetailRoute
 import su.nnedition.kord.ui.navigation.AdminServerRoute
+import su.nnedition.kord.ui.navigation.AdminEventJournalRoute
 import su.nnedition.kord.ui.navigation.AdminUsersRoute
 import su.nnedition.kord.ui.navigation.AlbumDetailRoute
 import su.nnedition.kord.ui.navigation.ArtistDetailRoute
@@ -82,6 +83,7 @@ import su.nnedition.kord.ui.screen.admin.page.folder.AdminFoldersPage
 import su.nnedition.kord.ui.screen.admin.page.meta.issue.AdminMetadataIssuesPage
 import su.nnedition.kord.ui.screen.admin.page.meta.issue.AdminMetadataIssueDetailPage
 import su.nnedition.kord.ui.screen.admin.page.AdminServerPage
+import su.nnedition.kord.ui.screen.admin.page.AdminEventJournalPage
 import su.nnedition.kord.ui.screen.admin.page.AdminUsersPage
 import su.nnedition.kord.ui.screen.common.NavIconButton
 import su.nnedition.kord.ui.screen.common.settings.SettingsPage
@@ -115,6 +117,7 @@ fun AppShellScreen(
             currentDestination?.hasRoute<AdminMetadataIssuesRoute>() == true ||
             currentDestination?.hasRoute<AdminMetadataIssueDetailRoute>() == true ||
             currentDestination?.hasRoute<AdminServerRoute>() == true
+            || currentDestination?.hasRoute<AdminEventJournalRoute>() == true
 
     var sidebarBounds by remember { mutableStateOf<Rect?>(null) }
     var pageBounds by remember { mutableStateOf<Rect?>(null) }
@@ -226,6 +229,18 @@ fun AppShellScreen(
                                 isSelected = currentDestination.hasRoute<AdminServerRoute>(),
                                 onClick = {
                                     navController.navigate(AdminServerRoute) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            )
+                            NavIconButton(
+                                icon = AdminEventJournalPage.icon,
+                                contentDescription = AdminEventJournalPage.title,
+                                isSelected = currentDestination.hasRoute<AdminEventJournalRoute>(),
+                                onClick = {
+                                    navController.navigate(AdminEventJournalRoute) {
                                         popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                         launchSingleTop = true
                                         restoreState = true
@@ -414,6 +429,9 @@ fun AppShellScreen(
                             }
                             composable<AdminServerRoute> {
                                 AdminServerPage.Content(modifier = Modifier.fillMaxSize())
+                            }
+                            composable<AdminEventJournalRoute> {
+                                AdminEventJournalPage.Content(modifier = Modifier.fillMaxSize())
                             }
                         }
                     }
