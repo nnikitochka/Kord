@@ -120,11 +120,13 @@ fun MiniPlayer(
     }
 
     var isCardHovered by remember { mutableStateOf(false) }
-    var isArtistHovered by remember { mutableStateOf(false) }
-    val artistColor by animateColorAsState(
-        targetValue = Color.White.copy(alpha = if (isArtistHovered && currentTrack != null) 1f else 0.65f),
-        animationSpec = tween(durationMillis = 180),
-    )
+    val albumId = currentTrack?.albumId
+    val canOpenAlbum = albumId != null && navController != null
+    val artistText = remember(currentTrack, navController) {
+        artistLinks(currentTrack, navController?.let { controller ->
+            { id -> controller.navigate(ArtistDetailRoute(id)) }
+        })
+    }
     val titleUnderline = rememberHoverUnderlineState()
 
     var draggingProgress by remember { mutableStateOf<Float?>(null) }
@@ -307,20 +309,10 @@ fun MiniPlayer(
                                     modifier = Modifier
                                         .hoverUnderline(
                                             state = titleUnderline,
-                                            enabled = currentTrack != null,
+                                            enabled = canOpenAlbum,
                                         )
-                                        .clickable(
-                                            enabled = currentTrack != null && navController != null,
-                                        ) {
-                                            val track = currentTrack
-                                            val controller = navController
-                                            if (track != null && controller != null) {
-                                                coroutineScope.launch {
-                                                    val albumId = track.albumId
-                                                        ?: client.getTrack(track.id).getOrNull()?.albumId
-                                                    albumId?.let { controller.navigate(AlbumDetailRoute(it)) }
-                                                }
-                                            }
+                                        .clickable(enabled = canOpenAlbum) {
+                                            albumId?.let { navController?.navigate(AlbumDetailRoute(it)) }
                                         },
                                     onTextLayout = titleUnderline::onTextLayout,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -344,27 +336,9 @@ fun MiniPlayer(
                             }
 
                             Text(
-                                text = currentTrack?.artist ?: "Выберите трек",
-                                modifier = Modifier
-                                    .onHover(
-                                        onEnter = { isArtistHovered = true },
-                                        onExit = { isArtistHovered = false },
-                                    )
-                                    .clickable(
-                                        enabled = currentTrack != null && navController != null,
-                                    ) {
-                                        val track = currentTrack
-                                        val controller = navController
-                                        if (track != null && controller != null) {
-                                            coroutineScope.launch {
-                                                val artistId = track.artistId
-                                                    ?: client.getTrack(track.id).getOrNull()?.artistId
-                                                artistId?.let { controller.navigate(ArtistDetailRoute(it)) }
-                                            }
-                                        }
-                                    },
+                                text = artistText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = artistColor,
+                                color = Color.White.copy(alpha = 0.65f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
