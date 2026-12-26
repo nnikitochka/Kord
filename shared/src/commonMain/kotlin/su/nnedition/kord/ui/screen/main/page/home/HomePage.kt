@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import su.nnedition.kord.ui.component.scroll.bar.HoverScrollbar
 import su.nnedition.kord.ui.component.scroll.smoothVerticalScroll
 import su.nnedition.kord.ui.navigation.AlbumDetailRoute
 import su.nnedition.kord.ui.navigation.LocalNavController
@@ -63,43 +65,53 @@ object HomePage : Page {
             return
         }
 
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .smoothVerticalScroll()
-                .padding(10.dp)
+        val scrollState = rememberScrollState()
+
+        Box(
+            modifier = modifier.fillMaxSize()
         ) {
-            HomeHeroCard()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .smoothVerticalScroll(scrollState)
+                    .padding(10.dp)
+            ) {
+                HomeHeroCard()
 
-            Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            NewestReleasesSection(
-                onAlbumClick = { album ->
-                    if (navController != null) {
-                        navController.navigate(AlbumDetailRoute(album.id))
-                    } else {
-                        selectedAlbumId = album.id
-                    }
-                },
+                NewestReleasesSection(
+                    onAlbumClick = { album ->
+                        if (navController != null) {
+                            navController.navigate(AlbumDetailRoute(album.id))
+                        } else {
+                            selectedAlbumId = album.id
+                        }
+                    },
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "Активность за год",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                Spacer(Modifier.height(5.dp))
+
+                ActivityHeatmap(
+                    modifier = Modifier.padding(8.dp),
+                )
+
+                Spacer(Modifier.height(5.dp))
+
+                StatisticsCard()
+            }
+            HoverScrollbar(
+                scrollState = scrollState,
+                modifier = Modifier.align(Alignment.CenterEnd),
             )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Активность за год",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            Spacer(Modifier.height(5.dp))
-
-            ActivityHeatmap(
-                modifier = Modifier.padding(8.dp),
-            )
-
-            Spacer(Modifier.height(5.dp))
-
-            StatisticsCard()
         }
     }
 }
