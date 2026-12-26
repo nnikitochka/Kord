@@ -38,7 +38,9 @@ internal fun AdminMetadataIssueDetailPage(
     var resolvedTypes by remember(issue.trackId) { mutableStateOf<Set<String>>(emptySet()) }
     val scrollState = rememberScrollState()
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier.fillMaxSize()
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
