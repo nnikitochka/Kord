@@ -64,7 +64,7 @@ class SessionAndQueueTest {
             val response = when (exchange.requestURI.path) {
                 "/api/v1/auth/login" -> """{"accessToken":"safe-token","expiresAt":"2030-01-01T00:00:00Z"}"""
                 "/api/v1/me" -> """{"id":1,"username":"alice","role":"ADMIN"}"""
-                "/api/v1/me/play-queue" -> """{"trackIds":[7],"currentTrackId":7,"positionMillis":123,"updatedAt":null,"tracks":[{"id":7,"title":"Song","artist":"Artist","album":null,"durationSeconds":42}]}"""
+                "/api/v1/me/play-queue" -> """{"trackIds":[7],"currentTrackId":7,"positionMillis":123,"updatedAt":null,"tracks":[{"id":7,"title":"Song","artist":"Artist","artists":["Artist","Guest"],"artistIds":["0","8"],"album":"Mix","albumId":"12","albumArtistId":"3","durationSeconds":42}]}"""
                 "/api/v1/favorites/tracks" -> """{"items":[],"total":0}"""
                 "/api/v1/auth/logout" -> "{}"
                 else -> error("Unexpected request")
@@ -83,6 +83,11 @@ class SessionAndQueueTest {
             val queue = client.getPlayQueue().getOrThrow()
             assertEquals("7", queue.currentTrackId)
             assertEquals(123L, queue.positionMs)
+            val queued = queue.tracks.single()
+            assertEquals("12", queued.albumId)
+            assertEquals("3", queued.albumArtistId)
+            assertEquals(listOf("0", "8"), queued.artistIds)
+            assertEquals("Artist, Guest", queued.displayArtist)
             assertEquals("$base/api/v1/tracks/7/stream", queue.tracks.single().streamUrl)
             client.savePlayQueue(listOf("7"), "7", 250).getOrThrow()
             service.logout()
@@ -157,14 +162,17 @@ class SessionAndQueueTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/v1") { exchange ->
             requests.add(exchange.requestURI.path to exchange.requestHeaders.getFirst("Authorization"))
-            val track = """{"id":7,"libraryId":4,"title":"Song","artist":"Artist","albumArtist":"Artist","album":"Album","durationSeconds":42}"""
+            val track = """{"id":7,"libraryId":4,"title":"Song","artist":"Primary","artists":["Primary","Guest"],"artistIds":["0","8"],"albumArtist":"Album Owner","albumArtistId":"31","album":"Album","albumId":"15","durationSeconds":42}"""
             val response = when (exchange.requestURI.path) {
-                "/api/v1/artists" -> """{"items":[{"id":"a1","name":"Artist","albumCount":1}],"total":1}"""
-                "/api/v1/artists/a1" -> """{"id":"a1","name":"Artist","albumCount":0,"albums":[]}"""
-                "/api/v1/albums" -> """{"items":[{"id":"b1","name":"Album","artist":"Artist","trackCount":1,"durationSeconds":42}],"total":1}"""
-                "/api/v1/albums/b1" -> """{"id":"b1","name":"Album","artist":"Artist","trackCount":1,"durationSeconds":42,"tracks":[$track]}"""
+                "/api/v1/artists" -> """{"items":[{"id":"31","name":"Artist","albumCount":1}],"total":1}"""
+                "/api/v1/artists/31" -> """{"id":"31","name":"Artist","albumCount":0,"albums":[]}"""
+                "/api/v1/albums" -> """{"items":[{"id":"15","name":"Album","artist":"Artist","artistId":"31","trackCount":1,"durationSeconds":42}],"total":1}"""
+                "/api/v1/albums/16" -> """{"id":"16","name":"Album","artist":"Other Artist","artistId":"32"}"""
+                "/api/v1/albums/15" -> """{"id":"15","name":"Album","artist":"Artist","artistId":"31","trackCount":1,"durationSeconds":42,"tracks":[$track]}"""
                 "/api/v1/tracks/7" -> track
-                "/api/v1/search" -> """{"tracks":[$track]}"""
+                "/api/v1/tracks/9" -> """{"id":9,"artists":[" Primary "," ",null,"Primary","Guest"],"artistIds":["0","1","2","3","8"]}"""
+                "/api/v1/tracks/8" -> """{"id":8,"libraryId":4,"title":"Legacy Song","artist":"Legacy Artist","album":"Album"}"""
+                "/api/v1/search" -> """{"tracks":[$track,$track,{"id":9,"album":"Album","albumId":"16"},{"id":10,"album":"Album"}]}"""
                 "/api/v1/playlists" -> """[{"id":3,"name":"Mix","trackCount":1,"visibility":"PRIVATE"}]"""
                 "/api/v1/playlists/3" -> """{"id":3,"name":"Mix","visibility":"PRIVATE","tracks":[$track]}"""
                 "/api/v1/favorites/tracks" -> """{"items":[$track],"total":1}"""
@@ -180,16 +188,34 @@ class SessionAndQueueTest {
         client.setSession("http://127.0.0.1:${server.address.port}", "alice", "token")
         try {
             assertEquals("Artist", client.getArtists().getOrThrow().single().name)
-            assertEquals("Artist", client.getArtist("a1").getOrThrow().name)
+            assertEquals("Artist", client.getArtist("31").getOrThrow().name)
             assertEquals("Album", client.getAlbumList().getOrThrow().single().title)
-            assertEquals("Song", client.getAlbum("b1").getOrThrow().tracks.single().title)
+            assertEquals("Song", client.getAlbum("15").getOrThrow().tracks.single().title)
             val track = client.getTrack("7").getOrThrow()
             assertEquals("Song", track.title)
-            assertEquals("4.QXJ0aXN0", track.artistId)
-            assertEquals("4.QWxidW0", track.albumId)
-            assertEquals("Song", client.search("Song").getOrThrow().tracks.single().title)
+            assertEquals(listOf("Primary", "Guest"), track.artists)
+            assertEquals("Primary, Guest", track.displayArtist)
+            assertEquals("0", track.artistId)
+            assertEquals(listOf("0", "8"), track.artistIds)
+            assertEquals("31", track.albumArtistId)
+            assertEquals("15", track.albumId)
+            val result = client.search("Album").getOrThrow()
+            assertEquals(listOf("15", "16"), result.albums.map { it.id })
+            assertEquals(listOf("31", "32"), result.albums.map { it.artistId })
+            val duplicateTags = client.getTrack("9").getOrThrow()
+            assertEquals(track.artists, duplicateTags.artists)
+            assertEquals(track.artistIds, duplicateTags.artistIds)
+            val legacyTrack = client.getTrack("8").getOrThrow()
+            assertEquals("Legacy Artist", legacyTrack.displayArtist)
+            assertTrue(legacyTrack.artists.isEmpty())
+            assertEquals(null, legacyTrack.albumId)
+            assertEquals(null, legacyTrack.artistId)
+            assertEquals("Song", client.search("Song").getOrThrow().tracks.first().title)
             assertEquals("Mix", client.getPlaylists().getOrThrow().single().name)
-            assertEquals("Song", client.getPlaylist("3").getOrThrow().tracks.single().title)
+            val playlistTrack = client.getPlaylist("3").getOrThrow().tracks.single()
+            assertEquals("Song", playlistTrack.title)
+            assertEquals(track.artistIds, playlistTrack.artistIds)
+            assertEquals(track.albumId, playlistTrack.albumId)
             assertTrue(client.getStarred().getOrThrow().tracks.single().isStarred)
             client.star(trackIds = listOf("7")).getOrThrow()
             client.unstar(trackIds = listOf("7")).getOrThrow()

@@ -18,6 +18,7 @@ import io.ktor.client.request.bearerAuth
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
+import su.nnedition.kord.data.remote.dto.TrackResponse
 import su.nnedition.kord.data.remote.queue.QueueResponse
 import su.nnedition.kord.data.remote.queue.SaveQueueRequest
 import io.ktor.client.statement.bodyAsText
@@ -27,6 +28,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -191,30 +193,32 @@ class KordClient(
     private fun JsonObject.array(key: String): JsonArray =
         this[key]?.let { it as? JsonArray } ?: JsonArray(emptyList())
 
-    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
-    private fun catalogId(libraryId: String?, name: String?): String? {
-        if (libraryId?.toLongOrNull() == null || name.isNullOrBlank()) return null
-        val encoded = kotlin.io.encoding.Base64.UrlSafe.encode(name.encodeToByteArray()).trimEnd('=')
-        return "$libraryId.$encoded"
-    }
+    private fun mapTrack(data: JsonObject): Track =
+        mapTrack(json.decodeFromJsonElement<TrackResponse>(data))
 
-    private fun mapTrack(data: JsonObject): Track {
-        val id = requireNotNull(data.string("id"))
+    private fun mapTrack(data: TrackResponse): Track {
+        val id = data.id.toString()
+        // Сопоставляем до очистки имён, чтобы пустой тег не сдвинул ID следующего участника.
+        val performers = data.artists.mapIndexedNotNull { index, name ->
+            name?.trim()?.takeIf(String::isNotEmpty)?.let { it to data.artistIds.getOrNull(index) }
+        }.distinctBy { it.first }
         return Track(
             id = id,
-            title = data.string("title") ?: "Без названия",
-            artist = data.string("artist") ?: "Неизвестный исполнитель",
-            artistId = catalogId(data.string("libraryId"), data.string("albumArtist") ?: data.string("artist")),
-            album = data.string("album").orEmpty(),
-            albumId = catalogId(data.string("libraryId"), data.string("album")),
-            durationSeconds = data.string("durationSeconds")?.toLongOrNull() ?: 0,
-            trackNumber = data.string("trackNumber")?.toIntOrNull(),
-            discNumber = data.string("discNumber")?.toIntOrNull(),
-            year = data.string("year")?.toIntOrNull(),
-            genre = data.string("genre"),
-            accentColor = data.string("accentColor"),
-            coverArtUrl = "${config.baseUrl}/api/v1/tracks/${id.encodeURLPathPart()}/artwork",
-            streamUrl = "${config.baseUrl}/api/v1/tracks/${id.encodeURLPathPart()}/stream",
+            title = data.title ?: "Без названия",
+            artist = data.artist ?: "Неизвестный исполнитель",
+            artists = performers.map { it.first },
+            artistIds = performers.map { it.second },
+            albumArtistId = data.albumArtistId,
+            album = data.album.orEmpty(),
+            albumId = data.albumId,
+            durationSeconds = data.durationSeconds,
+            trackNumber = data.trackNumber,
+            discNumber = data.discNumber,
+            year = data.year,
+            genre = data.genre,
+            accentColor = data.accentColor,
+            coverArtUrl = getCoverArtUrl(id),
+            streamUrl = getStreamUrl(id),
         )
     }
 
@@ -224,7 +228,7 @@ class KordClient(
             id = id,
             title = data.string("name") ?: "Без названия",
             artist = data.string("artist") ?: "Неизвестный исполнитель",
-            artistId = catalogId(data.string("libraryId") ?: id.substringBefore('.'), data.string("artist")),
+            artistId = data.string("artistId"),
             coverArtUrl = "${config.baseUrl}/api/v1/albums/${id.encodeURLPathPart()}/artwork",
             songCount = data.string("trackCount")?.toIntOrNull() ?: 0,
             durationSeconds = data.string("durationSeconds")?.toLongOrNull() ?: 0,
@@ -366,7 +370,7 @@ class KordClient(
         val albumIds = matches.mapNotNull { track ->
             val name = track.string("album")
             if (name?.contains(query, ignoreCase = true) != true) null
-            else catalogId(track.string("libraryId"), name)
+            else track.string("albumId")
         }.distinct().take(albumCount.coerceAtLeast(0))
         val albums = albumIds.map { id -> mapAlbum(apiGet("albums/${id.encodeURLPathPart()}").jsonObject) }
         val favoriteArtists = favoriteIds("favorites/artists")
@@ -421,16 +425,7 @@ class KordClient(
             positionMs = queue.positionMillis,
             changed = queue.updatedAt,
             tracks = queue.tracks.map { track ->
-                Track(
-                    id = track.id.toString(),
-                    title = track.title,
-                    artist = track.artist ?: "Неизвестный исполнитель",
-                    album = track.album.orEmpty(),
-                    durationSeconds = track.durationSeconds,
-                    coverArtUrl = "${config.baseUrl}/api/v1/tracks/${track.id}/artwork",
-                    streamUrl = "${config.baseUrl}/api/v1/tracks/${track.id}/stream",
-                    isStarred = track.id.toString() in favoriteTracks,
-                )
+                mapTrack(track).copy(isStarred = track.id.toString() in favoriteTracks)
             },
         )
     }

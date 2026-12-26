@@ -13,15 +13,15 @@ class ArtistPopularTracksTest {
     fun loadsFullTracksInPopularityOrderAndHandlesEmptyResult() = runBlocking {
         val requests = CopyOnWriteArrayList<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/api/v1/artists/library.artist/popular-tracks") { exchange ->
+        server.createContext("/api/v1/artists/31/popular-tracks") { exchange ->
             requests.add(exchange.requestURI.toString())
-            val response = "{\"tracks\":[{\"trackId\":\"library.second\",\"title\":\"Second\",\"artist\":\"Artist\",\"album\":\"Album\",\"completedListens\":8},{\"trackId\":\"library.first\",\"title\":\"First\",\"artist\":\"Artist\",\"album\":\"Album\",\"completedListens\":4}]}"
+            val response = "{\"tracks\":[{\"trackId\":2,\"title\":\"Second\",\"artist\":\"Artist\",\"album\":\"Album\",\"completedListens\":8},{\"trackId\":1,\"title\":\"First\",\"artist\":\"Artist\",\"album\":\"Album\",\"completedListens\":4}]}"
             exchange.responseHeaders.set("Content-Type", "application/json")
             val bytes = response.toByteArray()
             exchange.sendResponseHeaders(200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
-        server.createContext("/api/v1/artists/library.empty/popular-tracks") { exchange ->
+        server.createContext("/api/v1/artists/32/popular-tracks") { exchange ->
             requests.add(exchange.requestURI.toString())
             val bytes = "{\"tracks\":[]}".toByteArray()
             exchange.responseHeaders.set("Content-Type", "application/json")
@@ -31,7 +31,8 @@ class ArtistPopularTracksTest {
         server.createContext("/api/v1/tracks") { exchange ->
             requests.add(exchange.requestURI.toString())
             val id = exchange.requestURI.path.substringAfterLast('/')
-            val response = "{\"id\":\"$id\",\"title\":\"${id.substringAfter('.')}\",\"artist\":\"Artist\",\"album\":\"Album\",\"durationSeconds\":123}"
+            val title = if (id == "2") "second" else "first"
+            val response = """{"id":$id,"title":"$title","artist":"Artist","artists":["Artist"],"artistIds":["31"],"album":"Album","albumId":"15","durationSeconds":123}"""
             exchange.responseHeaders.set("Content-Type", "application/json")
             val bytes = response.toByteArray()
             exchange.sendResponseHeaders(200, bytes.size.toLong())
@@ -48,12 +49,14 @@ class ArtistPopularTracksTest {
         val client = KordClient()
         client.setSession("http://127.0.0.1:${server.address.port}", "alice", "test-token")
         try {
-            val tracks = client.getArtistPopularTracks("library.artist").getOrThrow()
-            assertEquals(listOf("library.second", "library.first"), tracks.map { it.id })
+            val tracks = client.getArtistPopularTracks("31").getOrThrow()
+            assertEquals(listOf("2", "1"), tracks.map { it.id })
             assertEquals(listOf("second", "first"), tracks.map { it.title })
+            assertEquals(listOf("31", "31"), tracks.map { it.artistId })
+            assertEquals(listOf("15", "15"), tracks.map { it.albumId })
             assertEquals(listOf(123L, 123L), tracks.map { it.durationSeconds })
-            assertTrue(client.getArtistPopularTracks("library.empty").getOrThrow().isEmpty())
-            assertTrue(requests.contains("/api/v1/artists/library.artist/popular-tracks"))
+            assertTrue(client.getArtistPopularTracks("32").getOrThrow().isEmpty())
+            assertTrue(requests.contains("/api/v1/artists/31/popular-tracks"))
             assertEquals(1, requests.count { it.startsWith("/api/v1/favorites/tracks?") })
             assertEquals(2, requests.count { it.startsWith("/api/v1/tracks/") })
         } finally {

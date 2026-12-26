@@ -4,7 +4,11 @@ data class Track(
     val id: String,
     val title: String,
     val artist: String,
-    val artistId: String? = null,
+    /** Track performers from newer API responses; [artist] remains the legacy single-name field. */
+    val artists: List<String> = emptyList(),
+    val artistIds: List<String?> = emptyList(),
+    val artistId: String? = artistIds.firstOrNull(),
+    val albumArtistId: String? = null,
     val album: String = "",
     val albumId: String? = null,
     val durationSeconds: Long = 0L,
@@ -18,4 +22,13 @@ data class Track(
     val contentType: String? = null,
     val accentColor: String? = null,
     val isStarred: Boolean = false
-)
+) {
+    /** Names suitable for display without inventing performers from a legacy combined string. */
+    val displayArtists: List<String>
+        get() = artists.map(String::trim).filter(String::isNotEmpty).distinct().ifEmpty {
+            artist.trim().takeIf(String::isNotEmpty)?.let(::listOf) ?: emptyList()
+        }
+
+    val displayArtist: String
+        get() = displayArtists.joinToString(", ").ifEmpty { "Неизвестный исполнитель" }
+}
