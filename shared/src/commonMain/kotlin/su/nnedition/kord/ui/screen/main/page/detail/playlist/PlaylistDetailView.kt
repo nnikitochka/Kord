@@ -88,7 +88,7 @@ fun PlaylistDetailView(
     val query = trackQuery.trim()
     val visibleTracks = tracks.filter { track ->
         query.isEmpty() || track.title.contains(query, ignoreCase = true) ||
-            track.artist.contains(query, ignoreCase = true) || track.album.contains(query, ignoreCase = true)
+            track.displayArtist.contains(query, ignoreCase = true) || track.album.contains(query, ignoreCase = true)
     }
     val playlistHeader = currentPlaylist.copy(
         coverArtUrl = tracks.lastOrNull()?.coverArtUrl ?: currentPlaylist.coverArtUrl,
