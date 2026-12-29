@@ -8,6 +8,7 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -16,6 +17,8 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import su.nnedition.kord.data.model.Track
 import su.nnedition.kord.data.remote.KordClient
+import su.nnedition.kord.data.remote.PlaybackUpdate
+import su.nnedition.kord.data.remote.ServerConfig
 import su.nnedition.kord.data.remote.ListeningApiException
 import su.nnedition.kord.data.remote.ListeningSegmentEvent
 
@@ -40,13 +43,51 @@ internal object ListeningReporter {
     private var segmentDurationMs = 0L
     private var draftEventId: String? = null
 
+    private val changes = Channel<Pair<ServerConfig, PlaybackUpdate>>(Channel.CONFLATED)
+    private var lastReportNanos = 0L
+    private var lastState: PlaybackUpdate? = null
+    private var lastAccount: ServerConfig? = null
+
     init {
+        scope.launch {
+            for ((account, update) in changes) {
+                try {
+                    if (account == KordClient.default.getConfig()) KordClient.default.players.report(account, update)
+                } catch (_: Exception) {
+                    synchronized(lock) { lastState = null }
+                    delay(4_000)
+                }
+            }
+        }
         scope.launch {
             while (isActive) {
                 drainOutbox()
                 delay(4_000L)
             }
         }
+    }
+
+    private fun report(state: PlayerState, track: Track?, position: Long) {
+        val account = KordClient.default.getConfig()
+        val trackId = track?.id?.toLongOrNull()
+        val update = if (trackId == null || state == PlayerState.IDLE || state == PlayerState.ERROR) {
+            PlaybackUpdate("IDLE")
+        } else PlaybackUpdate(state.name, activeSessionId, trackId)
+        // Restore live playback after a server restart, even without a state transition.
+        val now = System.nanoTime()
+        if (lastState == update && lastAccount == account &&
+            (trackId == null || now - lastReportNanos < 30_000_000_000L)) return
+        lastReportNanos = now
+        lastState = update
+        lastAccount = account
+        if (account.token != null) {
+            changes.trySend(account to update.copy(positionMs = update.trackId?.let { position.coerceAtLeast(0) }))
+        }
+    }
+
+    fun offline() = synchronized(lock) {
+        lastState = null
+        changes.trySend(KordClient.default.getConfig() to PlaybackUpdate("OFFLINE"))
     }
 
     /** Called before the VLC load/play operation; a later PLAYING state creates the session. */
@@ -61,6 +102,7 @@ internal object ListeningReporter {
 
     /** Close an interval before explicit position changes, so a seek is never counted. */
     fun beforeSeek() = synchronized(lock) {
+        lastState = null
         closeInterval(lastPositionMs)
         clearSample()
     }
@@ -88,6 +130,7 @@ internal object ListeningReporter {
         val now = System.nanoTime()
         synchronized(lock) {
             if (track == null || state != PlayerState.PLAYING) {
+                report(state, track, positionMs)
                 val previous = lastPositionMs
                 val previousTime = lastSampleNanos
                 val elapsed = previousTime?.let { ((now - it) / 1_000_000L).coerceAtLeast(0L) }
@@ -142,6 +185,7 @@ internal object ListeningReporter {
                     persistOutbox()
                 }
             }
+            report(state, track, positionMs)
             if (previousPosition == null || previousNanos == null) {
                 lastPositionMs = positionMs.coerceAtLeast(0L)
                 lastSampleNanos = now

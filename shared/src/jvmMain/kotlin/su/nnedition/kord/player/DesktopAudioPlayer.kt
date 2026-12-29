@@ -1,6 +1,7 @@
 package su.nnedition.kord.player
 
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.runBlocking
 import com.sun.net.httpserver.HttpServer
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
@@ -238,6 +239,8 @@ class DesktopAudioPlayer : AudioPlayer {
                             upstream.readTimeout = 30000
                             upstream.requestMethod = exchange.requestMethod
                             upstream.setRequestProperty("Authorization", "Bearer $token")
+                            val playerId = runBlocking { KordClient.default.players.id(config) }
+                            upstream.setRequestProperty("X-Player-Id", playerId)
                             listOf("Range", "If-Range").forEach { header ->
                                 exchange.requestHeaders.getFirst(header)?.let { upstream.setRequestProperty(header, it) }
                             }
@@ -479,6 +482,7 @@ class DesktopAudioPlayer : AudioPlayer {
     }
 
     override fun release() {
+        ListeningReporter.offline()
         stopStreamProxy()
         try {
             playerScope.cancel()

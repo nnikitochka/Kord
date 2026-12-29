@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
@@ -63,6 +65,7 @@ object SettingsPage : Page {
         Column(
             modifier = modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(8.dp)
         ) {
             Card(
@@ -140,6 +143,8 @@ object SettingsPage : Page {
                 }
             }
 
+            Spacer(Modifier.height(16.dp))
+            PlayerDevices()
             Spacer(Modifier.height(16.dp))
             Button(
                 enabled = !loggingOut,

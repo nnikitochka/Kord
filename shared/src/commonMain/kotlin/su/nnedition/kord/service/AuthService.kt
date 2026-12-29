@@ -77,6 +77,7 @@ class AuthService(
                 isAdmin = user.isAdmin,
             )
             withContext(Dispatchers.Default) { authRepository.saveSession(session) }
+            remoteClient.players.start()
             _currentSession.value = session
             Result.success(session)
         } catch (error: CancellationException) {
@@ -101,6 +102,7 @@ class AuthService(
             return null
         }
         val updated = session.copy(isAdmin = result.getOrThrow().isAdmin)
+        remoteClient.players.start()
         _currentSession.value = updated
         return updated
     }

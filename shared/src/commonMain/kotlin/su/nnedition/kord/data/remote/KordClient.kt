@@ -87,6 +87,13 @@ class KordClient(
         coerceInputValues = true
     }
 
+    internal val players = PlayerConnection(httpClient) { config }
+
+    suspend fun publicStreamUrl(baseUrl: String, token: String, trackId: Long): String {
+        val player = players.guest(baseUrl, token)
+        return "${baseUrl.trimEnd('/')}/api/v1/public/shares/${token.encodeURLPathPart()}/tracks/$trackId/stream?playerId=$player"
+    }
+
     private val expiredSessionEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
     internal val expiredSessions = expiredSessionEvents.asSharedFlow()
 
@@ -107,6 +114,7 @@ class KordClient(
     }
 
     fun clearSession() {
+        players.stop()
         config = ServerConfig()
     }
 
@@ -465,7 +473,9 @@ class KordClient(
             put("sessionId", JsonPrimitive(sessionId))
             put("trackId", JsonPrimitive(trackId))
         }
+        val playerId = players.id(configSnapshot)
         val response = httpClient.post("$baseUrl/api/v1/listening/sessions") {
+            headers.append("X-Player-Id", playerId)
             bearerAuth(token)
             contentType(ContentType.Application.Json)
             setBody(body.toString())
@@ -500,7 +510,9 @@ class KordClient(
                 }
             }))
         }
+        val playerId = players.id(configSnapshot)
         val response = httpClient.post("$baseUrl/api/v1/listening/segments") {
+            headers.append("X-Player-Id", playerId)
             bearerAuth(token)
             contentType(ContentType.Application.Json)
             setBody(body.toString())
@@ -717,15 +729,20 @@ class KordClient(
         )
     }
 
+    suspend fun getPlayers(): Result<List<PlayerDevice>> = runCatching {
+        json.decodeFromJsonElement<List<PlayerDevice>>(apiGet("me/players"))
+    }
+
     suspend fun getNowPlaying(): Result<List<NowPlayingItem>> = runCatching {
-        apiGet("now-playing").jsonArray.map { entry ->
+        apiGet("admin/now-playing").jsonArray.map { entry ->
             val item = entry.jsonObject
             NowPlayingItem(
                 username = item.string("username") ?: "Неизвестный",
                 title = item.string("title") ?: "Без названия",
                 artist = item.string("artist") ?: "Неизвестный исполнитель",
                 album = "",
-                playerName = "Клиент",
+                playerName = listOfNotNull(item.string("device"), item.string("client"), item.string("platform"))
+                    .joinToString(" · ").ifBlank { "Клиент" },
                 minutesAgo = item.string("minutesAgo")?.toIntOrNull() ?: 0,
                 coverArtUrl = item.string("trackId")?.let { "${config.baseUrl}/api/v1/tracks/${it.encodeURLPathPart()}/artwork" },
             )
@@ -873,6 +890,7 @@ class KordClient(
     }
 
     fun close() {
+        players.stop()
         httpClient.close()
     }
 

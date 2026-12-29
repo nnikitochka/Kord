@@ -47,7 +47,7 @@ class SessionAndQueueTest {
             val session = service.createInitialAdmin(base, "owner", "test-password-123").getOrThrow()
             assertTrue(session.isAdmin)
             assertEquals(session, repository.getSession())
-            assertEquals(listOf("/api/v1/auth/setup", "/api/v1/auth/login", "/api/v1/me"), calls)
+            assertEquals(listOf("/api/v1/auth/setup", "/api/v1/auth/login", "/api/v1/me"), calls.take(3))
         } finally {
             client.close()
             server.stop(0)
@@ -252,7 +252,12 @@ class SessionAndQueueTest {
         var receivedToken: String? = null
         var receivedRange: String? = null
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var receivedPlayer: String? = null
+        server.createContext("/api/v1/players") { exchange ->
+            exchange.respond("""{"id":"82cf9411-d6fa-4597-9710-dc6b174a5519"}""")
+        }
         server.createContext("/api/v1/tracks/7/stream") { exchange ->
+            receivedPlayer = exchange.requestHeaders.getFirst("X-Player-Id")
             receivedToken = exchange.requestHeaders.getFirst("Authorization")
             receivedRange = exchange.requestHeaders.getFirst("Range")
             val data = "cde".toByteArray()
@@ -274,6 +279,7 @@ class SessionAndQueueTest {
             connection.disconnect()
             assertEquals("Bearer secret-token", receivedToken)
             assertEquals("bytes=2-4", receivedRange)
+            assertEquals("82cf9411-d6fa-4597-9710-dc6b174a5519", receivedPlayer)
         } finally {
             player.stopStreamProxy()
             KordClient.default.clearSession()
@@ -324,7 +330,7 @@ class SessionAndQueueTest {
                 "/api/v1/admin/users/8", "/api/v1/admin/users/8/password" -> "{}"
                 "/api/v1/admin/libraries" -> """[{"id":4,"name":"Music","path":"/music","enabled":true}]"""
                 "/api/v1/admin/libraries/4/scan" -> """{"state":"RUNNING","tracksScanned":10}"""
-                "/api/v1/now-playing" -> """[{"trackId":7,"username":"alice","artist":"Artist","title":"Song","minutesAgo":1}]"""
+                "/api/v1/admin/now-playing" -> """[{"trackId":7,"username":"alice","artist":"Artist","title":"Song","minutesAgo":1}]"""
                 "/api/v1/admin/health" -> """{"status":"UP","components":[{"name":"db","status":"UP"}]}"""
                 else -> error("Unexpected path: ${exchange.requestURI}")
             }
@@ -346,6 +352,47 @@ class SessionAndQueueTest {
             assertTrue(requests.any { it.first == "PUT" && it.second.endsWith("/8/password") })
             assertTrue(requests.any { it.first == "DELETE" && it.second.endsWith("/8") })
             assertTrue(requests.any { it.first == "POST" && it.third.contains("\"role\":\"ADMIN\"") })
+        } finally {
+            client.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun playerRegistrationSurvivesReloginAndAuthorizesListening() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val id = "28f03165-fca3-496b-b521-797da044e6d9"
+        server.createContext("/api/v1/players") { exchange ->
+            requests.add(exchange.requestBody.bufferedReader().readText())
+            exchange.respond("""{"id":"$id"}""")
+        }
+        server.createContext("/api/v1/listening/sessions") { exchange ->
+            requests.add(exchange.requestHeaders.getFirst("X-Player-Id"))
+            exchange.sendResponseHeaders(204, -1)
+            exchange.close()
+        }
+        server.createContext("/api/v1/public/shares/guest/players") { exchange ->
+            requests.add(exchange.requestHeaders.getFirst("Authorization") ?: "guest")
+            exchange.respond("""{"id":"$id"}""")
+        }
+        server.start()
+        val base = "http://127.0.0.1:${server.address.port}"
+        val client = KordClient()
+        try {
+            client.setSession(base, "owner", "first")
+            val config = client.getConfig()
+            assertEquals(id, client.players.id(config))
+            client.registerListeningSession(id, 17, config)
+            client.setSession(base, "owner", "second")
+            assertEquals(id, client.players.id(client.getConfig()))
+            assertTrue(requests.first().contains("\"platform\""))
+            assertTrue(requests.first().contains("\"device\""))
+            assertEquals(id, requests[1])
+            assertTrue(requests[2].contains(id))
+            assertEquals("$base/api/v1/public/shares/guest/tracks/7/stream?playerId=$id",
+                client.publicStreamUrl(base, "guest", 7))
+            assertEquals("guest", requests.last())
         } finally {
             client.close()
             server.stop(0)

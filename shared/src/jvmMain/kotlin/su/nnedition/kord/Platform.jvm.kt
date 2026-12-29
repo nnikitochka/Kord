@@ -7,7 +7,14 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 
 class JVMPlatform: Platform {
-    override val name: String = "Java ${System.getProperty("java.version")}"
+    override val name: String = System.getProperty("os.name") ?: "JVM"
+    override val version: String = javaClass.`package`.implementationVersion ?: "1.0.0"
+    override val device: String? by lazy {
+        sequenceOf(System.getenv("COMPUTERNAME"), System.getenv("HOSTNAME"),
+            runCatching { java.nio.file.Files.readString(java.nio.file.Path.of("/etc/hostname")).trim() }.getOrNull())
+            .firstOrNull { !it.isNullOrBlank() }
+            ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()
+    }
 }
 
 actual fun getPlatform(): Platform = JVMPlatform()

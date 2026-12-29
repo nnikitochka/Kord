@@ -5,6 +5,8 @@ import androidx.compose.ui.Modifier
 
 interface Platform {
     val name: String
+    val device: String? get() = null
+    val version: String get() = "1.0.0"
 }
 
 expect fun getPlatform(): Platform

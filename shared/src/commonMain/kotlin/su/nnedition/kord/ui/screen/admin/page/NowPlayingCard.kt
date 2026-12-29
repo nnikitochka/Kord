@@ -59,7 +59,7 @@ fun NowPlayingCard(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Активные стримы (Сейчас слушают)",
+                    text = "Сейчас слушают",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -107,7 +107,7 @@ fun NowPlayingCard(
                                 )
                             }
 
-                            Column(horizontalAlignment = Alignment.End) {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -126,7 +126,7 @@ fun NowPlayingCard(
                                 }
 
                                 Text(
-                                    text = if (item.minutesAgo == 0) "Играет сейчас" else "${item.minutesAgo} мин. назад",
+                                    text = item.playerName,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
